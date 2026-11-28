@@ -13,10 +13,10 @@
 | Pillar / Category | Overall Status | Built & Verified Scope | Remaining Work Owner Category |
 |---|---|---|---|
 | **1. Geospatial Boundaries & Seed Artifacts** | **Done (Synthetic Baseline)** | India/state GeoJSONs, synthetic 4-zone JSON cubes, synthetic endmembers | **Path A (Data Replacement)** for real libraries & manifests |
-| **2. Deterministic GIS Spectroscopy Engine (Python)** | **~65% Ready (Path A)** | Core indices, hull continuum removal, FCLS, SAM, VCA, 1D/cube pipeline | **Path A (Hardening)** for pre-clamp NaN/BBL & FCLS/AUC fixes |
-| **3. Data Ingestion & R2 Packaging Pipeline** | **~45% Ready (Path A)** | CMR searcher, ENVI `memmap` cropper, `uint16` BIP & RGBA PNG stager | **Path A (Fixes + Execution on `s1`)** — 0 real cubes downloaded yet |
-| **4. Cloudflare Worker Edge API** | **~55% Ready (Path A)** | Edge router, TS spectroscopy port, `Range` BIP reader, SSE Copilot | **Path A (Remediation + `s1`/R2 Tests)** — FCLS drift & caching bugs |
-| **5. WebGIS Frontend Workstation** | **~50% Ready (Path A)** | Full-screen MapLibre UI, docks, 425-band canvas, HUD, Copilot drawer | **Path A (Remediation + Build)** — MapLibre lifecycle & H₂O chart bugs |
+| **2. Deterministic GIS Spectroscopy Engine (Python)** | **~65% Ready (Path A)** | 30/31 `pytest` specs pass on `s1` (`11.24 ms/px` Termux, `5.73 ms/px` Pi 5) | **Path A (Hardening)** for `<5.0 ms` Pi 5 latency fail, NaN/BBL & FCLS/AUC fixes |
+| **3. Data Ingestion & R2 Packaging Pipeline** | **~45% Ready (Path A)** | CMR searcher, ENVI `memmap` cropper, `uint16` BIP & PNG stager (`3/3` tests pass) | **Path A (Fixes + Execution on `s1`)** — 0 real cubes downloaded yet |
+| **4. Cloudflare Worker Edge API** | **~55% Ready (Path A)** | `16/16` Vitest + `tsc` + `wrangler --dry-run` (`4.8 MiB`) pass on `s1` | **Path A (Remediation + Real R2 Tests)** — FCLS drift & caching bugs |
+| **5. WebGIS Frontend Workstation** | **~55% Ready (Path A)** | Full-screen MapLibre UI, docks, canvas, `tsc` + `vite build` pass on `s1` | **Path A (Remediation)** — MapLibre lifecycle & H₂O chart bugs |
 | **6. Cloud Storage & Live Production Ops** | **~20% Ready (Path A)** | `wrangler.jsonc` configs, legacy static deployment setup | **Path A (R2 Upload + Deploy)** — `rclone`/S3 upload + live Pages/Worker |
 | **7. AI Foundation Model (`BharatSpectral-MAE`) & Benchmarks** | **~10% Ready (Path B)** | Structural baseline skeletons, Slurm script template, static output tables | **Path B (Research / ML)** — Model code, real training, ONNX edge inference |
 
@@ -34,12 +34,12 @@
 ## Category 2: Deterministic GIS Spectroscopy Engine (`src/gis_spectroscopy/`)
 *What is built:* Reference Python algorithms for physical radiative-transfer diagnostics across 1D spectra and 3D cubes.
 
-- [x] Wavelength interpolation, cross-sensor resampling, and AAM window definitions (`src/gis_spectroscopy/wavelength_utils.py`). *(Verified: `tests/test_spectroscopy_engine.py` authoring + `pipeline.py` benchmark run)*
-- [x] Narrowband hyperspectral indices (`NDRE`, `PRI`, `WBI`, `NDTI`, `MTCI`, `NDVI`, `CAI`) with `INDEX_REGISTRY` (`src/gis_spectroscopy/indices.py`). *(Verified: `pipeline.py` run; full pytest run pending on `s1`)*
-- [x] Upper convex hull continuum removal, local shoulder depths, 650–700 nm AUC, and red-edge inflection (`src/gis_spectroscopy/continuum_removal.py`). *(Verified: `unittest` `test_continuum_removal_ignores_atmospheric_spikes` passed in Termux)*
-- [x] FCLS unmixing (Simplex projection, FISTA PGD, SciPy SLSQP & augmented NNLS) and batch 3D cube unmixing (`src/gis_spectroscopy/linear_unmixing.py`). *(Verified: `pipeline.py` benchmark run)*
-- [x] Spectral Angle Mapper (`sam_classifier.py`), Vertex Component Analysis (`endmember_vca.py`), and unified `HyperspectralDiagnosticEngine` (`pipeline.py`, `11.24 ms/pixel` measured on Termux ARM CPU).
-- [ ] **[Path A — Engine Fix]** Run full `pytest tests/test_spectroscopy_engine.py` on `s1` (`pytest` missing on Termux).
+- [x] Wavelength interpolation, cross-sensor resampling, and AAM window definitions (`src/gis_spectroscopy/wavelength_utils.py`). *(Verified: `tests/test_spectroscopy_engine.py` passed 5/5 on `s1`)*
+- [x] Narrowband hyperspectral indices (`NDRE`, `PRI`, `WBI`, `NDTI`, `MTCI`, `NDVI`, `CAI`) with `INDEX_REGISTRY` (`src/gis_spectroscopy/indices.py`). *(Verified: `tests/test_spectroscopy_engine.py` passed 3/3 on `s1`)*
+- [x] Upper convex hull continuum removal, local shoulder depths, 650–700 nm AUC, and red-edge inflection (`src/gis_spectroscopy/continuum_removal.py`). *(Verified: 4/4 `TestContinuumRemoval` + `test_continuum_removal_ignores_atmospheric_spikes` passed on `s1`)*
+- [x] FCLS unmixing (Simplex projection, FISTA PGD, SciPy SLSQP & augmented NNLS) and batch 3D cube unmixing (`src/gis_spectroscopy/linear_unmixing.py`). *(Verified: 5/5 `TestLinearSpectralUnmixing` passed on `s1`)*
+- [x] Spectral Angle Mapper (`sam_classifier.py`), Vertex Component Analysis (`endmember_vca.py`), and unified `HyperspectralDiagnosticEngine` (`pipeline.py`: 6/7 engine tests passed on `s1`; `11.24 ms/pixel` Termux, `5.73 ms/pixel` Pi 5).
+- [ ] **[Path A — Engine Perf Fix]** Fix `test_single_pixel_latency_benchmark` failure on `s1` (`5.73 ms/pixel` vs `< 5.0 ms` threshold) by caching/vectorizing AAM masking inside `compute_continuum_diagnostics` and `pipeline.py`.
 - [ ] **[Path A — Engine Fix]** Fix pre-clamping in `pipeline.py` (`clamp_reflectance` before continuum removal masks NaN/`>1.0` anomalies), fix `chl_auc` `[650, 700]` nm boundary clipping, align 1D vs 3D `local` continuum mode, bound `WBI` / dark-pixel index denominators, and add real-5 nm red-edge derivative smoothing.
 - [ ] **[Path A — Engine Fix]** Remove hardcoded 5-key abundance schema (`compute_standard_subpixel_abundances`) and add photometric shade/scene-VCA endmember support.
 - [ ] **[Path A — Engine Fix]** Add georeferenced GeoTIFF/COG writing (`rasterio`/CRS) to `analyze_cube()` (currently un-georeferenced `tifffile` only).
@@ -62,10 +62,9 @@
 ## Category 4: Serverless Cloudflare Worker (`platform/worker/`)
 *What is built:* Edge HTTP API router, TypeScript deterministic spectroscopy math port, O(1) R2 `Range` reader, `/api/overlay` PNG endpoint, and SSE Specialist Copilot.
 
-- [x] Worker TypeScript API router (`/api/health`, `/api/flightlines`, `/api/spectrum`, `/api/overlay/:id/:mode.png`, `/api/copilot/chat`) in `platform/worker/src/index.ts`. *(Verified: `tsc --noEmit` exits `0`)*
-- [x] TypeScript spectroscopy port (`masking.ts`, `indices.ts`, `continuum.ts` with AAM hull filtering, `unmixing.ts`, `sam.ts`) and SSE Copilot (`ai/copilot.ts`). *(Verified: `tsc --noEmit` exits `0`; Vitest suite contains 16 tests)*
-- [x] O(1) R2 HTTP `Range` binary cube reader (`latlonToUtm`, `latlonToCropPixel`, `resolvePixelSpectrum`, `getOverlayPng`) in `platform/worker/src/storage/r2_cube_reader.ts`. *(Verified: `tsc --noEmit` exits `0`)*
-- [ ] **[Path A — Verification (`s1`)]** Run `vitest` test suite (`platform/worker/test/spectroscopy.test.ts`) and `wrangler deploy --dry-run` on `s1` (blocked in Termux due to `x86_64` Rollup/esbuild binaries).
+- [x] Worker TypeScript API router (`/api/health`, `/api/flightlines`, `/api/spectrum`, `/api/overlay/:id/:mode.png`, `/api/copilot/chat`) in `platform/worker/src/index.ts`. *(Verified: `tsc --noEmit` + `vitest` on `s1`)*
+- [x] TypeScript spectroscopy port (`masking.ts`, `indices.ts`, `continuum.ts` with AAM hull filtering, `unmixing.ts`, `sam.ts`) and SSE Copilot (`ai/copilot.ts`). *(Verified: **16/16 Vitest tests passed** in `113 ms` on `s1`)*
+- [x] O(1) R2 HTTP `Range` binary cube reader (`latlonToUtm`, `latlonToCropPixel`, `resolvePixelSpectrum`, `getOverlayPng`) in `platform/worker/src/storage/r2_cube_reader.ts`. *(Verified: Vitest mocked R2 Range test + `wrangler deploy --dry-run` on `s1` using Node `v22.23.2` -> `4867.05 KiB` / `1162.55 KiB` gzip)*
 - [ ] **[Path A — Worker Critical Fix]** Fix TypeScript `solveFCLS` convergence failure (100-iter plain PGD diverges by up to **15.9–24.8 pp** on $\kappa = 6,672$ endmembers) by switching to Lawson-Hanson NNLS or 300+ iter FISTA with $\lambda_{\max}$ + convergence tolerance, and align continuum/SAM/index thresholds with Python.
 - [ ] **[Path A — Worker Fix]** Fix `r2_cube_reader.ts` caching logic (add TTL/ETag to `getBinaryCubeMeta`, stop bypassing manifest/endmember cache in production), remove 4.73 MB static seed JSON bundle imports, support non-UTM `map_info`, and consume real VCA/regional endmembers.
 - [ ] **[Path A — Worker Security/Reliability Fix]** Validate finite `lat`/`lon` query params (eliminating HTTP 500 on `?lat=abc`), validate `POST /api/copilot/chat` payloads (`400` vs `500`), restrict `/api/overlay/` to `GET`/`HEAD` and stream `obj.body` directly with `ETag`, and wrap fallback SSE stream in `ctx.waitUntil()`.
@@ -76,8 +75,7 @@
 *What is built:* React + Tailwind + MapLibre GL single-page workstation with dual basemaps, corridor selector, band-mode controls, 425-band interactive canvas, Telemetry HUD, and on-demand Copilot drawer.
 
 - [x] Full-viewport MapLibre layout, floating glassmorphism docks (`FlightlineDock`, `SpectralCurveDock`, `TelemetryHUD`, `CopilotDrawer`, `BasemapToggle`), and `ImageSource` raster overlay wiring. *(Verified: `tsc --noEmit` exits `0`)*
-- [x] Configurable `API_BASE` (`VITE_API_BASE` / Vite dev proxy) and `getOverlayImageUrl()` (`platform/frontend/src/lib/api.ts`), plus visible error badge on `422` nodata clicks (`App.tsx`). *(Verified: `tsc --noEmit` exits `0`)*
-- [ ] **[Path A — Verification (`s1`)]** Run clean `npm ci && npm run build` (`vite build`) on `s1` — `platform/frontend/dist/` is currently stale from Oct 31 and lacks all Nov 29 Path A changes.
+- [x] Configurable `API_BASE` (`VITE_API_BASE` / Vite dev proxy) and `getOverlayImageUrl()` (`platform/frontend/src/lib/api.ts`), plus visible error badge on `422` nodata clicks (`App.tsx`). *(Verified: `tsc && vite build` passed in `9.55s` on `s1`, producing fresh `platform/frontend/dist/` on `s1`)*
 - [ ] **[Path A — Frontend Critical Fix (`MapCanvas.tsx`)]** Replace `map.isStyleLoaded()`/`map.once("load")` deadlock with `styleReadyRef`, add `"glyphs"` to `DARK_STYLE` for labels, separate `opacity` slider from `bandMode` `updateImage()` + add `"raster-fade-duration": 0`, add `manifest` to initial `flyTo` dependencies, replace `bbox` click test with rotated polygon containment, fix double `/api/spectrum` fetch race, and handle `404` overlay fallbacks cleanly.
 - [ ] **[Path A — Frontend Fix (`App.tsx`, `chart_utils.ts`, UI)]** Add `AbortController` + clear stale `payload` on corridor switch/`422`, ignore `1–4` hotkeys inside text inputs, exclude `maskedWindows` from `chart_utils.ts` `maxY` scaling and break curve strokes across H₂O windows (`1350–1450`, `1800–1950`), de-collide `680`/`705` pin badges, add canvas `ResizeObserver`, and bind band count/wavelength/LLM labels dynamically.
 

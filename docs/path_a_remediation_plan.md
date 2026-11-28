@@ -4,18 +4,19 @@
 
 ---
 
-## Phase 1: Immediate `s1` Environment Verification (Blocked on Termux)
+## Phase 1: Baseline `s1` Environment Verification *(Executed 2026-11-29)*
 
-Because Termux (`aarch64` Android) lacks `@rollup/rollup-android-arm64`, `/usr/bin/env`, and `pytest`, execute these baseline checks immediately after cloning `https://github.com/priiyannshu/bharatspectral.git` on `s1`:
+Verified on `s1` (`alarm@100.70.211.104`, `aarch64` Raspberry Pi 5, `156 GB` free disk) against commit `c9addcb`:
 
-1. **Python Test Suites (`s1`):**
-   - Verify/create Python venv with `numpy`, `scipy`, `requests`, `pillow`, `tifffile`, `pytest`.
-   - Run `pytest tests/test_spectroscopy_engine.py tests/test_ingestion_pipeline.py -v`.
+1. **Python Test Suites (`s1` `.venv`, Python 3.14.5):**
+   - `pytest tests/test_spectroscopy_engine.py tests/test_ingestion_pipeline.py -v`: **33 passed, 1 failed** (`1.79s`).
+   - **Failure to fix:** `test_single_pixel_latency_benchmark` measured **`5.73 ms/pixel`** on Pi 5 vs **`< 5.0 ms`** assertion (optimize per-pixel Python loops/masking in `compute_continuum_diagnostics` & `pipeline.py`).
 2. **Cloudflare Worker Suite (`platform/worker` on `s1`):**
-   - Clean-install Linux `aarch64` dependencies (`npm ci`) and run `npm run build` (`tsc --noEmit`) + `npm test` (`vitest run`, 16 tests).
-   - Measure actual Worker bundle size via `npx wrangler deploy --dry-run --outdir dist`.
+   - `npm ci` + `npm run build` (`tsc --noEmit`): **Passed**.
+   - `npm test` (`vitest run`): **16/16 passed** (`113 ms`).
+   - `wrangler deploy --dry-run` (requires Node `>= 22`; `s1` has `v22.23.2` in `~/.n/n/versions/node/22.23.2/bin` while default PATH is `v20.20.2`): **Total Upload `4867.05 KiB` (`1162.55 KiB` gzip)** (`4.8M` `index.js`).
 3. **Frontend Build (`platform/frontend` on `s1`):**
-   - Clean-install Linux `aarch64` dependencies (`npm ci`) and run `npm run build` (`tsc && vite build`) to replace the stale Oct 31 `dist/`.
+   - `npm ci` + `npm run build` (`tsc && vite build`): **Built cleanly in `9.55s`** into `platform/frontend/dist/`.
 
 ---
 
@@ -62,6 +63,7 @@ Because Termux (`aarch64` Android) lacks `@rollup/rollup-android-arm64`, `/usr/b
 
 ### 3.2 Spectroscopy Edge-Case Parity
 * Preserve raw `NaN`/out-of-range band masks **before** clamping reflectance in `src/gis_spectroscopy/pipeline.py` and `platform/worker/src/index.ts`.
+* Optimize `compute_continuum_diagnostics` / `pipeline.py` per-pixel band-masking (cache/vectorize mask lookup instead of per-pixel Python comprehension) to bring Pi 5 (`s1`) single-pixel latency back under `< 5.0 ms` (currently `5.73 ms/pixel`).
 * Align convex hull floor (`1e-4` vs `0.001`), clamp hull endpoints instead of extrapolating outside hull vertices in `continuum.ts`, compute diagnostics before rounding, and clip `chl_auc` integration bounds strictly to `[650, 700]` nm.
 * Add spectral smoothing/guard for real 5 nm red-edge derivatives, clamp `WBI` and apply noise-floor denominators on `NDRE`/`PRI`/`NDTI`, align `isIdenticalGrid` full-array check, align SAM angle rounding (4 decimals before sort), and align 1D vs 3D `local` continuum mode.
 

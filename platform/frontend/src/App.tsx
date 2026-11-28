@@ -24,6 +24,7 @@ export const App: React.FC = () => {
   const [selectedCoord, setSelectedCoord] = useState<{ lat: number; lon: number } | null>(null);
   const [payload, setPayload] = useState<DiagnosticPayload | null>(null);
   const [isLoadingSpectrum, setIsLoadingSpectrum] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   // Map display settings
   const [basemapMode, setBasemapMode] = useState<BasemapMode>("dark");
@@ -54,12 +55,14 @@ export const App: React.FC = () => {
 
   const loadSpectrum = async (flId: string, lat?: number, lon?: number) => {
     setIsLoadingSpectrum(true);
+    setStatusError(null);
     try {
       const data = await fetchSpectrum(flId, lat, lon);
       setPayload(data);
       setSelectedCoord({ lat: data.coordinates.latitude, lon: data.coordinates.longitude });
-    } catch (err) {
+    } catch (err: any) {
       console.error("Spectrum fetch error:", err);
+      setStatusError(err?.message || "Failed to extract pixel spectrum.");
     } finally {
       setIsLoadingSpectrum(false);
     }
@@ -151,6 +154,11 @@ export const App: React.FC = () => {
               <span className="flex items-center space-x-1.5 px-2.5 py-1 rounded bg-[#0d1117]/90 text-[#00d2ff] border border-[#253041] text-[10px] font-mono">
                 <Loader2 className="w-3 h-3 animate-spin" />
                 <span>Extracting Pixel Spectrum...</span>
+              </span>
+            )}
+            {statusError && !isLoadingSpectrum && (
+              <span className="px-2.5 py-1 rounded bg-rose-950/90 text-rose-300 border border-rose-700 text-[10px] font-mono">
+                {statusError}
               </span>
             )}
           </div>

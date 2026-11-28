@@ -3,13 +3,26 @@
  */
 
 import { DiagnosticPayload, WorkerEnv } from "./types";
-import { getFlightlinesManifest, getFlightlineCube, getReferenceEndmembers, findNearestPixel } from "./storage/r2_cube_reader";
+import {
+  getFlightlinesManifest,
+  getOverlayPng,
+  getReferenceEndmembers,
+  resolvePixelSpectrum,
+} from "./storage/r2_cube_reader";
 import { ATMOSPHERIC_MASK_WINDOWS, getValidBandIndices } from "./spectroscopy/masking";
 import { computeNarrowbandIndices, getReflectanceAt } from "./spectroscopy/indices";
 import { computeContinuumRemoval } from "./spectroscopy/continuum";
 import { computeSubpixelAbundances } from "./spectroscopy/unmixing";
 import { computeSAMClassification, ReferenceSignature } from "./spectroscopy/sam";
 import { handleCopilotStream } from "./ai/copilot";
+
+function sanitizeReflectance(raw: number[]): number[] {
+  return raw.map((val) => {
+    if (!Number.isFinite(val) || val < 0.0) return 0.0;
+    if (val > 1.0) return 1.0;
+    return val;
+  });
+}
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -55,35 +68,36 @@ export default {
         return jsonResponse(manifest, 200, 3600);
       }
 
-      // 3. Coordinate Spectrum & Spectroscopy Analysis
+      // 3. Coordinate Spectrum & Spectroscopy Analysis (O(1) R2 Range or seed JSON)
       if (url.pathname === "/api/spectrum") {
         const flId = url.searchParams.get("flightline_id") || "vidarbha_wardha_cotton";
         const latStr = url.searchParams.get("lat");
         const lonStr = url.searchParams.get("lon");
 
-        const cube = await getFlightlineCube(flId, env);
-        if (!cube) {
+        const reqLat = latStr !== null ? parseFloat(latStr) : null;
+        const reqLon = lonStr !== null ? parseFloat(lonStr) : null;
+
+        const pixel = await resolvePixelSpectrum(flId, reqLat, reqLon, env);
+        if (!pixel) {
           return jsonResponse({ error: `Flightline '${flId}' not found.` }, 404);
         }
-
-        const reqLat = latStr !== null ? parseFloat(latStr) : cube.center[1];
-        const reqLon = lonStr !== null ? parseFloat(lonStr) : cube.center[0];
-
-        const pixel = findNearestPixel(cube, reqLat, reqLon);
-        if (!pixel) {
-          return jsonResponse({ error: "Failed to locate pixel in flightline grid." }, 404);
+        if (pixel.isNodata || pixel.reflectance.length === 0) {
+          return jsonResponse(
+            { error: "Selected coordinate falls inside nodata swath margin or outside corridor bounds." },
+            422
+          );
         }
 
         const endmembersData = await getReferenceEndmembers(env);
-        const wavelengths: number[] = cube.wavelengths;
-        const reflectance: number[] = pixel.reflectance;
+        const wavelengths: number[] = pixel.wavelengths;
+        const reflectance: number[] = sanitizeReflectance(pixel.reflectance);
         const validBandIndices = getValidBandIndices(wavelengths);
 
         // 1. Narrowband Indices
         const narrowbandIndices = computeNarrowbandIndices(wavelengths, reflectance);
 
-        // 2. Continuum Removal & Diagnostics
-        const continuumResult = computeContinuumRemoval(wavelengths, reflectance);
+        // 2. Continuum Removal & Diagnostics (excluding AAM water-vapor bands)
+        const continuumResult = computeContinuumRemoval(wavelengths, reflectance, validBandIndices);
 
         // 3. Resample reference endmembers to match target sensor's physical wavelengths
         const emWavelengths: number[] = endmembersData.wavelengths || wavelengths;
@@ -118,19 +132,19 @@ export default {
 
         const payload: DiagnosticPayload = {
           sensor: {
-            name: cube.sensor,
-            platform: cube.platform,
-            total_bands: cube.total_bands,
+            name: pixel.sensor,
+            platform: pixel.platform,
+            total_bands: pixel.total_bands,
             valid_bands_used: validBandIndices.length,
             wavelength_range_nm: [wavelengths[0], wavelengths[wavelengths.length - 1]],
-            ground_sampling_distance_m: cube.gsd_m,
+            ground_sampling_distance_m: pixel.gsd_m,
           },
           coordinates: {
             latitude: pixel.lat,
             longitude: pixel.lon,
-            agro_ecological_zone: cube.agro_zone,
-            flightline_id: cube.id,
-            flightline_name: cube.name,
+            agro_ecological_zone: pixel.agro_zone,
+            flightline_id: pixel.flightline_id,
+            flightline_name: pixel.flightline_name,
           },
           spectral_curve: {
             wavelengths,
@@ -153,7 +167,28 @@ export default {
         return jsonResponse(payload, 200, 60);
       }
 
-      // 4. Copilot Chat (SSE Stream)
+      // 4. Pre-rendered Band Overlay PNGs from R2 (/api/overlay/<flightline_id>/<mode>.png)
+      if (url.pathname.startsWith("/api/overlay/")) {
+        const parts = url.pathname.replace("/api/overlay/", "").split("/");
+        if (parts.length === 2 && parts[1].endsWith(".png")) {
+          const flId = parts[0];
+          const mode = parts[1].replace(".png", "");
+          const pngBytes = await getOverlayPng(flId, mode, env);
+          if (!pngBytes) {
+            return jsonResponse({ error: "Overlay image not found" }, 404);
+          }
+          return new Response(pngBytes, {
+            status: 200,
+            headers: {
+              "Content-Type": "image/png",
+              "Cache-Control": "public, max-age=3600",
+              ...CORS_HEADERS,
+            },
+          });
+        }
+      }
+
+      // 5. Copilot Chat (SSE Stream)
       if (url.pathname === "/api/copilot/chat" && request.method === "POST") {
         const body = await request.json();
         return await handleCopilotStream(body as any, env);

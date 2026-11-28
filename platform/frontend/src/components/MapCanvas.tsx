@@ -6,7 +6,8 @@
 
 import React, { useEffect, useRef } from "react";
 import maplibregl, { Map as MapLibreMap, Marker } from "maplibre-gl";
-import { BandRenderingMode, BasemapMode, FlightlinesManifest } from "../types/spectroscopy";
+import { BandRenderingMode, BasemapMode, FlightlineFeature, FlightlinesManifest } from "../types/spectroscopy";
+import { getOverlayImageUrl } from "../lib/api";
 
 interface MapCanvasProps {
   manifest: FlightlinesManifest | null;
@@ -130,21 +131,70 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     }
   };
 
+  const getImageQuad = (fl: FlightlineFeature): [[number, number], [number, number], [number, number], [number, number]] => {
+    const c = fl.properties.corners_lonlat;
+    if (c && c.length === 4) {
+      return [c[0], c[1], c[2], c[3]];
+    }
+    const [minLon, minLat, maxLon, maxLat] = fl.properties.bbox;
+    return [
+      [minLon, maxLat], // top-left
+      [maxLon, maxLat], // top-right
+      [maxLon, minLat], // bottom-right
+      [minLon, minLat], // bottom-left
+    ];
+  };
+
+  const ensureRasterOverlays = (map: MapLibreMap, data: FlightlinesManifest) => {
+    for (const fl of data.features) {
+      if (!fl.properties.overlays) continue;
+      const srcId = `flightline-img-${fl.id}`;
+      const layerId = `flightline-raster-${fl.id}`;
+      const coords = getImageQuad(fl);
+      const url = getOverlayImageUrl(fl.id, bandModeRef.current);
+
+      const existing = map.getSource(srcId) as maplibregl.ImageSource | undefined;
+      if (!existing) {
+        map.addSource(srcId, {
+          type: "image",
+          url,
+          coordinates: coords,
+        });
+        map.addLayer(
+          {
+            id: layerId,
+            type: "raster",
+            source: srcId,
+            paint: {
+              "raster-opacity": opacityRef.current,
+              "raster-resampling": "nearest",
+            },
+          },
+          map.getLayer("flightlines-line") ? "flightlines-line" : undefined
+        );
+      } else {
+        existing.updateImage({ url, coordinates: coords });
+      }
+    }
+  };
+
   const ensureCorridorLayers = (map: MapLibreMap, data: FlightlinesManifest) => {
+    const hasRealOverlays = data.features.some((fl) => Boolean(fl.properties.overlays));
+
     if (!map.getSource("flightlines-source")) {
       map.addSource("flightlines-source", {
         type: "geojson",
         data: data as any,
       });
 
-      // Fill Layer
+      // Fill Layer (ultra-subtle click target when real raster overlays exist)
       map.addLayer({
         id: "flightlines-fill",
         type: "fill",
         source: "flightlines-source",
         paint: {
           "fill-color": getFillColor(bandModeRef.current),
-          "fill-opacity": opacityRef.current * 0.45,
+          "fill-opacity": hasRealOverlays ? 0.04 : opacityRef.current * 0.45,
         },
       });
 
@@ -189,7 +239,12 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     } else {
       const src = map.getSource("flightlines-source") as maplibregl.GeoJSONSource;
       src.setData(data as any);
+      if (map.getLayer("flightlines-fill")) {
+        map.setPaintProperty("flightlines-fill", "fill-opacity", hasRealOverlays ? 0.04 : opacityRef.current * 0.45);
+      }
     }
+
+    ensureRasterOverlays(map, data);
   };
 
   // Initialize MapLibre GL
@@ -289,16 +344,34 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     }
   }, [basemapMode]);
 
-  // Update Fill Color & Opacity based on Band Mode
+  // Update Fill Color, Raster Overlay Mode, and Opacity based on Band Mode
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
 
+    const hasRealOverlays = Boolean(manifest?.features.some((fl) => Boolean(fl.properties.overlays)));
     if (map.getLayer("flightlines-fill")) {
       map.setPaintProperty("flightlines-fill", "fill-color", getFillColor(bandMode));
-      map.setPaintProperty("flightlines-fill", "fill-opacity", opacity * 0.45);
+      map.setPaintProperty("flightlines-fill", "fill-opacity", hasRealOverlays ? 0.04 : opacity * 0.45);
     }
-  }, [bandMode, opacity]);
+
+    if (manifest) {
+      for (const fl of manifest.features) {
+        if (!fl.properties.overlays) continue;
+        const src = map.getSource(`flightline-img-${fl.id}`) as maplibregl.ImageSource | undefined;
+        if (src) {
+          src.updateImage({
+            url: getOverlayImageUrl(fl.id, bandMode),
+            coordinates: getImageQuad(fl),
+          });
+        }
+        const layerId = `flightline-raster-${fl.id}`;
+        if (map.getLayer(layerId)) {
+          map.setPaintProperty(layerId, "raster-opacity", opacity);
+        }
+      }
+    }
+  }, [bandMode, opacity, manifest]);
 
   // Update Reticle Marker for Selected Pixel
   useEffect(() => {

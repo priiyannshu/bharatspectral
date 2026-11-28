@@ -231,8 +231,10 @@ class HyperspectralDiagnosticEngine:
         # 2. Narrowband Hyperspectral Indices
         indices = compute_narrowband_indices(wls, r_clamped, masked_windows=self.masked_windows)
 
-        # 3. Continuum Removal Diagnostics (hull or local shoulder baseline)
-        cr_result = compute_continuum_diagnostics(wls, r_clamped, mode=continuum_mode)
+        # 3. Continuum Removal Diagnostics (hull or local shoulder baseline, excluding AAM windows)
+        cr_result = compute_continuum_diagnostics(
+            wls, r_clamped, mode=continuum_mode, masked_windows=self.masked_windows
+        )
 
         # 4. Endmember Resampling & FCLS Unmixing
         resampled_em = self._get_resampled_endmembers(wls)

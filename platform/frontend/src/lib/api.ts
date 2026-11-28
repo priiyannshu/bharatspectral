@@ -4,7 +4,13 @@
 
 import { DiagnosticPayload, FlightlinesManifest, SpecialistRole } from "../types/spectroscopy";
 
-const API_BASE = "https://bharatspectral-worker.priyanshukh1201.workers.dev";
+export const API_BASE =
+  import.meta.env.VITE_API_BASE ??
+  (import.meta.env.DEV ? "" : "https://bharatspectral-worker.priyanshukh1201.workers.dev");
+
+export function getOverlayImageUrl(flightlineId: string, mode: string): string {
+  return `${API_BASE}/api/overlay/${encodeURIComponent(flightlineId)}/${encodeURIComponent(mode)}.png`;
+}
 
 export async function fetchFlightlines(): Promise<FlightlinesManifest> {
   const res = await fetch(`${API_BASE}/api/flightlines`);
@@ -25,7 +31,14 @@ export async function fetchSpectrum(
   }
   const res = await fetch(url);
   if (!res.ok) {
-    throw new Error(`Failed to fetch spectrum telemetry: ${res.statusText}`);
+    let detail = res.statusText;
+    try {
+      const errJson = await res.json();
+      if (errJson?.error) detail = errJson.error;
+    } catch {
+      // ignore non-JSON error
+    }
+    throw new Error(detail || `Failed to fetch spectrum telemetry (${res.status})`);
   }
   return await res.json();
 }

@@ -5,6 +5,7 @@
 
 import { ContinuumDiagnostics } from "../types";
 import { getReflectanceAt } from "./indices";
+import { isBandMasked } from "./masking";
 
 export interface ContinuumRemovalResult {
   hull_reflectance: number[];
@@ -20,21 +21,24 @@ interface Point {
 
 /**
  * Computes 2D upper convex hull for monotonic x coordinates (Monotone Chain).
+ * Optional indices subset restricts hull vertices to clean (unmasked) bands.
  */
-export function computeUpperConvexHull(x: number[], y: number[]): Point[] {
+export function computeUpperConvexHull(x: number[], y: number[], validIndices?: number[]): Point[] {
   const n = x.length;
   if (n === 0) return [];
   if (n === 1) return [{ x: x[0], y: y[0], idx: 0 }];
 
-  const points: Point[] = [];
-  for (let i = 0; i < n; i++) {
-    points.push({ x: x[i], y: y[i], idx: i });
-  }
+  const indices =
+    validIndices && validIndices.length >= 2
+      ? validIndices
+      : x.map((_, i) => i).filter((i) => !isBandMasked(x[i]) && Number.isFinite(y[i]));
+
+  const activeIndices = indices.length >= 2 ? indices : x.map((_, i) => i);
 
   const hull: Point[] = [];
-
-  for (let i = 0; i < n; i++) {
-    const p = points[i];
+  for (let k = 0; k < activeIndices.length; k++) {
+    const i = activeIndices[k];
+    const p: Point = { x: x[i], y: y[i], idx: i };
     while (hull.length >= 2) {
       const p1 = hull[hull.length - 2];
       const p2 = hull[hull.length - 1];
@@ -58,10 +62,16 @@ export function computeUpperConvexHull(x: number[], y: number[]): Point[] {
  */
 export function computeContinuumRemoval(
   wavelengths: number[],
-  reflectance: number[]
+  reflectance: number[],
+  validBandIndices?: number[]
 ): ContinuumRemovalResult {
   const n = wavelengths.length;
-  const hullVertices = computeUpperConvexHull(wavelengths, reflectance);
+  const validSet = new Set(
+    validBandIndices && validBandIndices.length >= 2
+      ? validBandIndices
+      : wavelengths.map((_, i) => i).filter((i) => !isBandMasked(wavelengths[i]))
+  );
+  const hullVertices = computeUpperConvexHull(wavelengths, reflectance, validBandIndices);
 
   const hullReflectance = new Array<number>(n);
   const continuumRemoved = new Array<number>(n);
@@ -83,8 +93,10 @@ export function computeContinuumRemoval(
       const slope = (pB.y - pA.y) / (pB.x - pA.x);
       baseline = pA.y + slope * (wl - pA.x);
     }
-    // Baseline cannot be lower than actual reflectance
-    baseline = Math.max(baseline, reflectance[i]);
+    // Baseline cannot be lower than actual reflectance on valid bands
+    if (validSet.has(i)) {
+      baseline = Math.max(baseline, reflectance[i]);
+    }
     hullReflectance[i] = Math.round(baseline * 10000) / 10000;
 
     const cr = baseline > 0.001 ? reflectance[i] / baseline : 1.0;

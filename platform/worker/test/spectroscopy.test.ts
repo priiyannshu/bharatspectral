@@ -268,4 +268,98 @@ describe("Cloudflare Worker API Routes", () => {
     expect(text).toContain("data:");
     expect(text).toContain("[DONE]");
   });
+
+  it("Continuum Removal ignores atmospheric water-vapor spikes (1400nm / 1850nm)", () => {
+    const wls = [550, 680, 750, 1250, 1400, 1650, 1850, 2050, 2100, 2200];
+    const clean = [0.12, 0.04, 0.48, 0.44, 0.42, 0.30, 0.28, 0.25, 0.16, 0.22];
+    const spiky = [0.12, 0.04, 0.48, 0.44, 0.99, 0.30, 0.99, 0.25, 0.16, 0.22];
+
+    const resClean = computeContinuumRemoval(wls, clean);
+    const resSpiky = computeContinuumRemoval(wls, spiky);
+
+    expect(resSpiky.diagnostics.chlorophyll_depth_680nm).toBeCloseTo(
+      resClean.diagnostics.chlorophyll_depth_680nm,
+      3
+    );
+    expect(resSpiky.diagnostics.cellulose_depth_2100nm).toBeCloseTo(
+      resClean.diagnostics.cellulose_depth_2100nm,
+      3
+    );
+  });
+
+  it("GET /api/spectrum performs O(1) R2 Range read on real uint16 BIP cubes and serves PNG overlays", async () => {
+    const wls = [460, 550, 640, 680, 720, 790, 850, 900, 970, 1400, 1660, 1850, 2100, 2200, 2330];
+    const bands = wls.length;
+    const rows = 4;
+    const cols = 4;
+
+    const meta = {
+      id: "real_test_zone",
+      name: "Real Test Zone",
+      sensor: "AVIRIS-NG India",
+      platform: "Airborne",
+      rows,
+      cols,
+      total_bands: bands,
+      gsd_m: 5.0,
+      wavelengths: wls,
+      bbox: [72.9, 22.5, 72.91, 22.51] as [number, number, number, number],
+      center: [72.905, 22.505] as [number, number],
+      agro_zone: "Test Zone",
+      file: "flightlines/real_test_zone.bip.u16",
+      scale_factor: 10000,
+      nodata_uint16: 65535,
+    };
+
+    const bipBuf = new ArrayBuffer(rows * cols * bands * 2);
+    const view = new DataView(bipBuf);
+    const sampleSpec = [0.05, 0.09, 0.06, 0.04, 0.25, 0.48, 0.50, 0.48, 0.42, 0.99, 0.25, 0.99, 0.18, 0.20, 0.14];
+    for (let p = 0; p < rows * cols; p++) {
+      for (let b = 0; b < bands; b++) {
+        const val = p === 0 ? 65535 : Math.round(sampleSpec[b] * 10000);
+        view.setUint16((p * bands + b) * 2, val, true);
+      }
+    }
+
+    const fakePng = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer;
+    const recordedRanges: any[] = [];
+
+    const mockBucket = {
+      async get(key: string, opts?: any) {
+        if (key === "flightlines/real_test_zone.meta.json") {
+          return { text: async () => JSON.stringify(meta) };
+        }
+        if (key === "flightlines/real_test_zone.bip.u16") {
+          recordedRanges.push(opts?.range);
+          const offset = opts?.range?.offset ?? 0;
+          const length = opts?.range?.length ?? bipBuf.byteLength;
+          return { arrayBuffer: async () => bipBuf.slice(offset, offset + length) };
+        }
+        if (key === "overlays/real_test_zone/rgb.png") {
+          return { arrayBuffer: async () => fakePng };
+        }
+        return null;
+      },
+    };
+
+    // Center pixel Range read
+    const req = new Request("http://localhost/api/spectrum?flightline_id=real_test_zone&lat=22.505&lon=72.905");
+    const res = await worker.fetch(req, { CUBES_BUCKET: mockBucket as any }, mockCtx);
+    expect(res.status).toBe(200);
+    expect(recordedRanges.length).toBe(1);
+    expect(recordedRanges[0].length).toBe(bands * 2);
+    const data = (await res.json()) as any;
+    expect(data.narrowband_indices.ndre).toBeGreaterThan(0.2);
+
+    // Nodata corner (top-left pixel p=0) returns 422
+    const nodataReq = new Request("http://localhost/api/spectrum?flightline_id=real_test_zone&lat=22.51&lon=72.9");
+    const nodataRes = await worker.fetch(nodataReq, { CUBES_BUCKET: mockBucket as any }, mockCtx);
+    expect(nodataRes.status).toBe(422);
+
+    // Overlay PNG endpoint
+    const ovReq = new Request("http://localhost/api/overlay/real_test_zone/rgb.png");
+    const ovRes = await worker.fetch(ovReq, { CUBES_BUCKET: mockBucket as any }, mockCtx);
+    expect(ovRes.status).toBe(200);
+    expect(ovRes.headers.get("Content-Type")).toBe("image/png");
+  });
 });

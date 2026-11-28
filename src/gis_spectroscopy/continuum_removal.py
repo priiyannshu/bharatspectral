@@ -17,7 +17,11 @@ from typing import Dict, Any, Sequence, Optional, Union, Tuple, List
 import logging
 import numpy as np
 
-from src.gis_spectroscopy.wavelength_utils import get_reflectance_at
+from src.gis_spectroscopy.wavelength_utils import (
+    DEFAULT_AAM_WINDOWS,
+    get_reflectance_at,
+    is_band_masked,
+)
 
 logger = logging.getLogger("BharatSpectral.ContinuumRemoval")
 
@@ -56,11 +60,14 @@ class ContinuumRemovalResult:
 
 def compute_upper_convex_hull_1d(
     wavelengths: Sequence[float],
-    reflectance: np.ndarray
+    reflectance: np.ndarray,
+    valid_mask: Optional[np.ndarray] = None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
     Computes upper convex hull line Rc(lambda) using Andrew's Monotone Chain algorithm.
-    Ensures Rc(lambda) >= R(lambda) everywhere.
+    When valid_mask is provided, atmospheric/noisy bands are excluded from hull vertices
+    and the clean continuum baseline is interpolated across masked gaps.
+    Ensures Rc(lambda) >= R(lambda) on valid bands.
     Returns:
         hull_reflectance: 1D array of continuum baseline values
         continuum_removed: 1D array of normalized values R(lambda) / Rc(lambda)
@@ -72,11 +79,21 @@ def compute_upper_convex_hull_1d(
     if n <= 1:
         return r.copy(), np.ones_like(r)
 
-    # Monotone chain upper hull
-    # Points are already sorted by wavelength
+    if valid_mask is None:
+        clean_indices = np.arange(n)
+    else:
+        mask_arr = np.asarray(valid_mask, dtype=bool) & np.isfinite(r)
+        clean_indices = np.where(mask_arr)[0]
+        if len(clean_indices) < 2:
+            clean_indices = np.where(np.isfinite(r))[0]
+            if len(clean_indices) < 2:
+                return np.maximum(r, 0.0), np.ones_like(r)
+
+    # Monotone chain upper hull over clean (unmasked) wavelengths
     hull_indices: List[int] = []
 
-    for i in range(n):
+    for idx in clean_indices:
+        i = int(idx)
         x = wls[i]
         y = r[i]
         while len(hull_indices) >= 2:
@@ -98,7 +115,11 @@ def compute_upper_convex_hull_1d(
     hull_wls = wls[hull_indices]
     hull_vals = r[hull_indices]
     baseline = np.interp(wls, hull_wls, hull_vals)
-    baseline = np.maximum(baseline, r)
+    if valid_mask is None:
+        baseline = np.maximum(baseline, r)
+    else:
+        mask_arr = np.asarray(valid_mask, dtype=bool) & np.isfinite(r)
+        baseline = np.where(mask_arr, np.maximum(baseline, r), baseline)
 
     # Continuum removed ratio: R' = R / Rc
     safe_baseline = np.where(baseline > 1e-4, baseline, 1.0)
@@ -173,7 +194,8 @@ def compute_continuum_diagnostics(
     reflectance: np.ndarray,
     hull_reflectance: Optional[np.ndarray] = None,
     continuum_removed: Optional[np.ndarray] = None,
-    mode: str = "hull"
+    mode: str = "hull",
+    masked_windows: Sequence[Tuple[float, float]] = DEFAULT_AAM_WINDOWS,
 ) -> ContinuumRemovalResult:
     """
     Evaluates continuum removal and calculates diagnostic parameters.
@@ -182,11 +204,14 @@ def compute_continuum_diagnostics(
     - 'local': Targeted local shoulder baselines for precision diagnostic features.
     """
     wls = np.asarray(wavelengths, dtype=np.float64)
-    r = np.nan_to_num(np.asarray(reflectance, dtype=np.float64), nan=0.0)
+    raw_r = np.asarray(reflectance, dtype=np.float64)
+    r = np.clip(np.nan_to_num(raw_r, nan=0.0, posinf=1.0, neginf=0.0), 0.0, 1.0)
     n = len(wls)
 
     if hull_reflectance is None or continuum_removed is None:
-        hull, cr = compute_upper_convex_hull_1d(wls, r)
+        clean_mask = np.array([not is_band_masked(float(w), masked_windows) for w in wls], dtype=bool)
+        clean_mask &= np.isfinite(raw_r) & (raw_r >= 0.0) & (raw_r <= 1.0)
+        hull, cr = compute_upper_convex_hull_1d(wls, r, valid_mask=clean_mask)
     else:
         hull = np.asarray(hull_reflectance, dtype=np.float64)
         cr = np.asarray(continuum_removed, dtype=np.float64)

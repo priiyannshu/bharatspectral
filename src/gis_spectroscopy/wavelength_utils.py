@@ -13,10 +13,10 @@ from typing import List, Tuple, Sequence, Optional, Union, Dict, Any
 import numpy as np
 
 # Standard Atmospheric Absorption Masking (AAM) windows (water vapor & CO2)
-# Window 1: 1350 - 1440 nm (can extend to 1450 nm)
+# Window 1: 1350 - 1450 nm
 # Window 2: 1800 - 1950 nm
 DEFAULT_AAM_WINDOWS: List[Tuple[float, float]] = [
-    (1350.0, 1440.0),
+    (1350.0, 1450.0),
     (1800.0, 1950.0),
 ]
 

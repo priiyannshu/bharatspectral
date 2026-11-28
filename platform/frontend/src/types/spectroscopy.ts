@@ -100,9 +100,15 @@ export interface FlightlineFeature {
     wavelength_range_nm: [number, number];
     center: [number, number];
     bbox: [number, number, number, number];
+    corners_lonlat?: Array<[number, number]>;
+    rows?: number;
+    cols?: number;
     agro_zone: string;
     primary_diagnostic: string;
     file: string;
+    meta_file?: string;
+    overlays?: Record<string, string>;
+    data_source?: string;
   };
 }
 

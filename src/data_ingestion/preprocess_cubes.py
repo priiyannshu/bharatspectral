@@ -46,17 +46,24 @@ UINT16_SCALE = 10000.0
 UINT16_NODATA = 65535
 
 
-def mask_atmospheric_bands(wavelengths: Sequence[float], cube_data: Any = None) -> List[int]:
+def mask_atmospheric_bands(
+    wavelengths: Sequence[float],
+    cube_data: Any = None,
+    bbl: Optional[Sequence[int]] = None,
+) -> List[int]:
     """
-    Identifies clean spectral bands outside atmospheric absorption windows.
-    Returns valid band indices.
+    Identifies clean spectral bands outside atmospheric absorption windows
+    and ENVI Bad Bands List (bbl == 0) entries. Returns valid band indices.
     """
+    has_bbl = bbl is not None and len(bbl) == len(wavelengths)
     valid_indices: List[int] = []
     for idx, wl in enumerate(wavelengths):
+        if has_bbl and int(bbl[idx]) == 0:
+            continue
         is_bad = any(start <= float(wl) <= end for start, end in ATMOSPHERIC_ABSORPTION_WINDOWS)
         if not is_bad:
             valid_indices.append(idx)
-    logger.info("Atmospheric masking: %d / %d clean bands retained.", len(valid_indices), len(wavelengths))
+    logger.info("Atmospheric/BBL masking: %d / %d clean bands retained.", len(valid_indices), len(wavelengths))
     return valid_indices
 
 
@@ -65,8 +72,25 @@ def normalize_reflectance(cube: np.ndarray, scale_factor: float = UINT16_SCALE) 
     return cube / scale_factor
 
 
+def _strip_comment_outside_braces(line: str, in_braces: bool) -> Tuple[str, bool]:
+    """Strips ENVI ';' comments outside '{ ... }' blocks and tracks multi-line brace state."""
+    out_chars: List[str] = []
+    for ch in line:
+        if ch == "{":
+            in_braces = True
+            out_chars.append(ch)
+        elif ch == "}":
+            in_braces = False
+            out_chars.append(ch)
+        elif ch == ";" and not in_braces:
+            break
+        else:
+            out_chars.append(ch)
+    return "".join(out_chars).strip(), in_braces
+
+
 def parse_envi_header(hdr_path: str) -> Dict[str, Any]:
-    """Parses a standard ENVI .hdr file, handling multi-line { ... } blocks."""
+    """Parses a standard ENVI .hdr file, handling multi-line { ... } blocks and inline ';' comments."""
     with open(hdr_path, "r", encoding="utf-8", errors="replace") as f:
         raw_text = f.read()
 
@@ -74,28 +98,31 @@ def parse_envi_header(hdr_path: str) -> Dict[str, Any]:
     lines = raw_text.splitlines()
     i = 0
     while i < len(lines):
-        line = lines[i].strip()
+        cleaned, in_braces = _strip_comment_outside_braces(lines[i], False)
         i += 1
-        if not line or line.startswith(";") or line.upper() == "ENVI":
+        if not cleaned or cleaned.upper() == "ENVI":
             continue
-        if "=" not in line:
+        if "=" not in cleaned:
             continue
-        key, val = line.split("=", 1)
+        key, val = cleaned.split("=", 1)
         key = key.strip().lower()
         val = val.strip()
 
         if val.startswith("{") and "}" not in val:
             buf = [val]
             while i < len(lines):
-                nxt = lines[i].strip()
+                nxt_cleaned, in_braces = _strip_comment_outside_braces(lines[i], in_braces or True)
                 i += 1
-                buf.append(nxt)
-                if "}" in nxt:
+                if nxt_cleaned:
+                    buf.append(nxt_cleaned)
+                if not in_braces or "}" in nxt_cleaned:
                     break
             val = " ".join(buf)
 
-        if val.startswith("{") and val.endswith("}"):
-            val = val[1:-1].strip()
+        if val.startswith("{"):
+            end_brace = val.rfind("}")
+            if end_brace != -1:
+                val = val[1:end_brace].strip()
         fields[key] = val
 
     samples = int(fields["samples"])
@@ -112,11 +139,19 @@ def parse_envi_header(hdr_path: str) -> Dict[str, Any]:
         raise ValueError(f"Unsupported ENVI data type code: {data_type}")
     dtype = np.dtype(endian + ENVI_DTYPE_MAP[data_type])
 
+    wl_units = fields.get("wavelength units", "").strip().lower()
     wavelengths: List[float] = []
     if "wavelength" in fields:
         wavelengths = [float(x) for x in re.split(r"[,\s]+", fields["wavelength"].strip()) if x]
-        # Convert micrometers to nanometers if units appear to be um
-        if wavelengths and max(wavelengths) < 50.0:
+        if len(wavelengths) != bands:
+            raise ValueError(
+                f"ENVI header wavelength count ({len(wavelengths)}) does not match bands ({bands}) in {hdr_path}"
+            )
+        if wl_units in ("micrometers", "micrometer", "um", "µm"):
+            wavelengths = [round(w * 1000.0, 2) for w in wavelengths]
+        elif wl_units in ("nanometers", "nanometer", "nm"):
+            wavelengths = [round(w, 2) for w in wavelengths]
+        elif wavelengths and max(wavelengths) < 50.0:
             wavelengths = [round(w * 1000.0, 2) for w in wavelengths]
         else:
             wavelengths = [round(w, 2) for w in wavelengths]
@@ -125,7 +160,11 @@ def parse_envi_header(hdr_path: str) -> Dict[str, Any]:
 
     bbl: Optional[List[int]] = None
     if "bbl" in fields:
-        bbl = [int(float(x)) for x in re.split(r"[,\s]+", fields["bbl"].strip()) if x]
+        parsed_bbl = [int(float(x)) for x in re.split(r"[,\s]+", fields["bbl"].strip()) if x]
+        if len(parsed_bbl) == bands:
+            bbl = parsed_bbl
+        else:
+            logger.warning("Ignoring ENVI bbl length %d != bands %d in %s", len(parsed_bbl), bands, hdr_path)
 
     map_info = _parse_map_info(fields.get("map info", ""))
 
@@ -138,13 +177,14 @@ def parse_envi_header(hdr_path: str) -> Dict[str, Any]:
         "header_offset": header_offset,
         "nodata": nodata,
         "wavelengths": wavelengths,
+        "wavelength_units": wl_units or "nanometers",
         "bbl": bbl,
         "map_info": map_info,
     }
 
 
 def _parse_map_info(raw_map_info: str) -> Dict[str, Any]:
-    """Parses ENVI map info string (UTM projection, tie point, pixel size, zone)."""
+    """Parses ENVI map info string (UTM/Geographic projection, tie point, pixel size, rotation)."""
     if not raw_map_info:
         return {}
     parts = [p.strip() for p in raw_map_info.split(",")]
@@ -173,11 +213,18 @@ def _parse_map_info(raw_map_info: str) -> Dict[str, Any]:
     if proj_name.upper() == "UTM" and len(parts) >= 9:
         info["utm_zone"] = int(parts[7])
         info["hemisphere"] = parts[8].upper()
-        info["datum"] = parts[9] if len(parts) >= 10 else "WGS-84"
+        if len(parts) >= 10 and "=" not in parts[9]:
+            info["datum"] = parts[9]
+        else:
+            info["datum"] = "WGS-84"
 
-    for p in parts:
-        if p.lower().startswith("rotation="):
-            info["rotation_deg"] = float(p.split("=", 1)[1])
+    for p in parts[7:]:
+        rot_match = re.match(r"rotation\s*=\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)", p, flags=re.IGNORECASE)
+        if rot_match:
+            info["rotation_deg"] = float(rot_match.group(1))
+        units_match = re.match(r"units\s*=\s*(.+)", p, flags=re.IGNORECASE)
+        if units_match:
+            info["units"] = units_match.group(1).strip()
 
     return info
 
@@ -236,11 +283,11 @@ def pixel_to_latlon(row: float, col: float, map_info: Dict[str, Any]) -> Tuple[f
 
     dx = (col + 1.0) - map_info["ref_pixel_x"]
     dy = (row + 1.0) - map_info["ref_pixel_y"]
-    px_x = map_info["pixel_size_x"]
-    px_y = map_info["pixel_size_y"]
+    px_x = abs(float(map_info["pixel_size_x"]))
+    px_y = abs(float(map_info["pixel_size_y"]))
     theta = math.radians(map_info.get("rotation_deg", 0.0))
 
-    # Standard ENVI affine transform with optional rotation
+    # Standard ENVI affine transform with optional rotation (north-up: row increases southward)
     easting = map_info["easting"] + dx * px_x * math.cos(theta) + dy * px_y * math.sin(theta)
     northing = map_info["northing"] + dx * px_x * math.sin(theta) - dy * px_y * math.cos(theta)
 
@@ -278,12 +325,26 @@ def open_envi_memmap(bin_path: str, hdr: Dict[str, Any]) -> np.memmap:
     )
 
 
-def _read_single_band_2d(mm: np.memmap, interleave: str, band_idx: int) -> np.ndarray:
+def _read_strided_band_2d(mm: np.memmap, interleave: str, band_idx: int, step: int) -> np.ndarray:
+    """Reads a spatially subsampled 2D band slice without touching unrequested BIP/BIL rows."""
+    H = mm.shape[0] if interleave in ("bil", "bip") else mm.shape[1]
+    if interleave == "bsq":
+        return np.asarray(mm[band_idx, ::step, ::step], dtype=np.float32)
+    if step <= 1:
+        if interleave == "bil":
+            return np.asarray(mm[:, band_idx, :], dtype=np.float32)
+        return np.asarray(mm[:, :, band_idx], dtype=np.float32)
+
+    rows_idx = range(0, H, step)
     if interleave == "bil":
-        return np.asarray(mm[:, band_idx, :])
-    if interleave == "bip":
-        return np.asarray(mm[:, :, band_idx])
-    return np.asarray(mm[band_idx, :, :])
+        sampled = [np.asarray(mm[r, band_idx, ::step], dtype=np.float32) for r in rows_idx]
+    else:
+        sampled = [np.asarray(mm[r, ::step, band_idx], dtype=np.float32) for r in rows_idx]
+    return np.stack(sampled, axis=0)
+
+
+def _box_sum(integral: np.ndarray, r0: int, r1: int, c0: int, c1: int) -> float:
+    return float(integral[r1, c1] - integral[r0, c1] - integral[r1, c0] + integral[r0, c0])
 
 
 def find_best_valid_crop(
@@ -292,10 +353,12 @@ def find_best_valid_crop(
     crop_rows: int = 1024,
     crop_cols: int = 1024,
     stride: Optional[int] = None,
+    min_valid_frac: float = 0.3,
 ) -> Tuple[int, int, int, int]:
     """
     Finds the (r0, r1, c0, c1) crop window with the highest valid-pixel fraction
-    using a single reference VNIR band (~650 nm or mid-band) to avoid loading the full cube.
+    using strided row-chunk scanning + 2D integral images (bounds RAM and page-cache I/O).
+    Raises ValueError if no window meets min_valid_frac.
     """
     H, W = hdr["lines"], hdr["samples"]
     crop_r = min(crop_rows, H)
@@ -305,13 +368,20 @@ def find_best_valid_crop(
 
     wls = np.asarray(hdr["wavelengths"], dtype=np.float64)
     ref_band = int(np.argmin(np.abs(wls - 660.0))) if wls.size > 0 else hdr["bands"] // 4
-    band_img = _read_single_band_2d(mm, hdr["interleave"], ref_band)
+    sample_step = max(1, min(crop_r, crop_c) // 64)
+    band_sub = _read_strided_band_2d(mm, hdr["interleave"], ref_band, sample_step)
 
     nodata = hdr["nodata"]
-    valid_mask = np.isfinite(band_img) & (band_img != nodata) & (band_img > -0.5) & (band_img < 2.0)
+    valid_sub = np.isfinite(band_sub) & (band_sub != nodata) & (band_sub > -0.5) & (band_sub < 2.0)
+    vals_clean = np.where(valid_sub, band_sub.astype(np.float64), 0.0)
+
+    Hs, Ws = band_sub.shape
+    ps_valid = np.pad(valid_sub.astype(np.int64), ((1, 0), (1, 0))).cumsum(axis=0).cumsum(axis=1)
+    ps_sum = np.pad(vals_clean, ((1, 0), (1, 0))).cumsum(axis=0).cumsum(axis=1)
+    ps_sq = np.pad(vals_clean ** 2, ((1, 0), (1, 0))).cumsum(axis=0).cumsum(axis=1)
 
     best_score = -1.0
-    best_win = (0, crop_r, 0, crop_c)
+    best_win: Optional[Tuple[int, int, int, int]] = None
 
     row_starts = list(range(0, max(1, H - crop_r + 1), stride))
     if H > crop_r and row_starts[-1] != H - crop_r:
@@ -323,19 +393,31 @@ def find_best_valid_crop(
 
     for r0 in row_starts:
         r1 = r0 + crop_r
+        sr0 = min(Hs - 1, r0 // sample_step)
+        sr1 = min(Hs, max(sr0 + 1, (r1 + sample_step - 1) // sample_step))
         for c0 in col_starts:
             c1 = c0 + crop_c
-            sub_valid = valid_mask[r0:r1, c0:c1]
-            valid_frac = float(np.mean(sub_valid))
-            if valid_frac < 0.3:
+            sc0 = min(Ws - 1, c0 // sample_step)
+            sc1 = min(Ws, max(sc0 + 1, (c1 + sample_step - 1) // sample_step))
+            sub_area = max(1, (sr1 - sr0) * (sc1 - sc0))
+            cnt = _box_sum(ps_valid, sr0, sr1, sc0, sc1)
+            valid_frac = cnt / sub_area
+            if valid_frac < min_valid_frac or cnt < 1:
                 continue
-            # Prefer crops with high valid fraction + spectral contrast
-            sub_vals = band_img[r0:r1, c0:c1][sub_valid]
-            std_score = float(np.std(sub_vals)) if sub_vals.size > 0 else 0.0
+            s1 = _box_sum(ps_sum, sr0, sr1, sc0, sc1)
+            s2 = _box_sum(ps_sq, sr0, sr1, sc0, sc1)
+            mean_v = s1 / cnt
+            var_v = max(0.0, s2 / cnt - mean_v * mean_v)
+            std_score = math.sqrt(var_v)
             score = valid_frac + 0.5 * min(std_score, 0.2)
             if score > best_score:
                 best_score = score
                 best_win = (r0, r1, c0, c1)
+
+    if best_win is None:
+        raise ValueError(
+            f"No crop window ({crop_r}x{crop_c}) met minimum valid pixel fraction >= {min_valid_frac:.2f}."
+        )
 
     logger.info(
         "Selected crop window rows=[%d:%d], cols=[%d:%d] (score=%.3f)",
@@ -365,11 +447,19 @@ def extract_crop_as_uint16_bip(
     bands = hdr["bands"]
     interleave = hdr["interleave"]
     nodata = hdr["nodata"]
+    valid_bands = mask_atmospheric_bands(hdr["wavelengths"], bbl=hdr.get("bbl"))
+
+    if valid_bands:
+        check_bands = sorted({valid_bands[int(frac * (len(valid_bands) - 1))] for frac in (0.1, 0.3, 0.5, 0.7, 0.9)})
+    else:
+        check_bands = [bands // 4]
 
     os.makedirs(os.path.dirname(out_bip_path), exist_ok=True)
     out_mm = np.memmap(out_bip_path, dtype="<u2", mode="w+", shape=(out_rows, out_cols, bands))
 
+    valid_mask_2d = np.zeros((out_rows, out_cols), dtype=bool)
     valid_pixel_count = 0
+
     for rs in range(r0, r1, row_chunk):
         re_idx = min(rs + row_chunk, r1)
         if interleave == "bil":
@@ -380,13 +470,19 @@ def extract_crop_as_uint16_bip(
         else:
             block = np.asarray(mm[:, rs:re_idx, c0:c1], dtype=np.float32).transpose(1, 2, 0)
 
-        # Identify nodata pixels using mid-VNIR band
-        mid_b = bands // 4
-        invalid = (~np.isfinite(block[:, :, mid_b])) | (block[:, :, mid_b] == nodata) | (block[:, :, mid_b] < -0.5)
-        valid_pixel_count += int(np.sum(~invalid))
+        # Flag pixel invalid if ANY diagnostic clean band is non-finite, nodata, or < -0.5
+        probe = block[:, :, check_bands]
+        invalid = np.any((~np.isfinite(probe)) | (probe == nodata) | (probe < -0.5), axis=-1)
+        chunk_valid = ~invalid
+        valid_mask_2d[rs - r0 : re_idx - r0, :] = chunk_valid
+        valid_pixel_count += int(np.sum(chunk_valid))
 
+        # Preserve per-band nodata/NaN inside invalid bands while clamping valid bands
+        band_invalid = (~np.isfinite(block)) | (block == nodata) | (block < -0.5)
         clamped = np.clip(np.nan_to_num(block, nan=0.0, posinf=1.0, neginf=0.0), 0.0, 1.0)
         q = np.round(clamped * UINT16_SCALE).astype("<u2")
+        if np.any(band_invalid):
+            q[band_invalid] = UINT16_NODATA
         if np.any(invalid):
             q[invalid, :] = UINT16_NODATA
 
@@ -395,15 +491,26 @@ def extract_crop_as_uint16_bip(
     out_mm.flush()
     del out_mm
 
-    # Compute georeferenced corners [lon, lat] for MapLibre ImageSource
-    # Order: top-left (r0, c0), top-right (r0, c1-1), bottom-right (r1-1, c1-1), bottom-left (r1-1, c0)
+    if valid_pixel_count == 0:
+        if os.path.exists(out_bip_path):
+            os.remove(out_bip_path)
+        raise ValueError(f"Cropped window {crop_win} contains 0 valid pixels; aborting export.")
+
+    # Compute georeferenced outer-edge corners [lon, lat] for MapLibre ImageSource
+    # Order: top-left (r0, c0), top-right (r0, c1), bottom-right (r1, c1), bottom-left (r1, c0)
     mi = hdr["map_info"]
     if mi and "easting" in mi:
         tl_lat, tl_lon = pixel_to_latlon(r0, c0, mi)
-        tr_lat, tr_lon = pixel_to_latlon(r0, c1 - 1, mi)
-        br_lat, br_lon = pixel_to_latlon(r1 - 1, c1 - 1, mi)
-        bl_lat, bl_lon = pixel_to_latlon(r1 - 1, c0, mi)
-        c_lat, c_lon = pixel_to_latlon((r0 + r1) / 2.0, (c0 + c1) / 2.0, mi)
+        tr_lat, tr_lon = pixel_to_latlon(r0, c1, mi)
+        br_lat, br_lon = pixel_to_latlon(r1, c1, mi)
+        bl_lat, bl_lon = pixel_to_latlon(r1, c0, mi)
+
+        # Select center as the closest valid (non-nodata) pixel to crop midpoint
+        mid_r, mid_c = out_rows / 2.0, out_cols / 2.0
+        valid_rc = np.argwhere(valid_mask_2d)
+        dists2 = (valid_rc[:, 0] - mid_r) ** 2 + (valid_rc[:, 1] - mid_c) ** 2
+        best_rc = valid_rc[int(np.argmin(dists2))]
+        c_lat, c_lon = pixel_to_latlon(r0 + float(best_rc[0]) + 0.5, c0 + float(best_rc[1]) + 0.5, mi)
 
         corners_lonlat = [
             [round(tl_lon, 6), round(tl_lat, 6)],
@@ -443,7 +550,7 @@ def extract_crop_as_uint16_bip(
         "nodata_uint16": UINT16_NODATA,
         "dtype": "uint16_le_bip",
         "wavelengths": hdr["wavelengths"],
-        "valid_band_indices": mask_atmospheric_bands(hdr["wavelengths"]),
+        "valid_band_indices": valid_bands,
         "gsd_m": round(gsd_m, 2),
         "bbox": bbox,
         "center": center,

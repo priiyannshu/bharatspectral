@@ -17,3 +17,12 @@ dist/
 node_modules/
 *.wav
 .vite/
+data/raw/aviris_ng_india/
+data/raw/emit_india/
+data/raw/indian_pines/
+data/processed/cubes/
+data/processed/patches/
+outputs/r2_staging/
+*.bin
+*.bip.u16
+*.part

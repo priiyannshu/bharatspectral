@@ -56,7 +56,9 @@ export interface SubpixelAbundances {
   exposed_soil_fraction: number;
   dry_residue_fraction: number;
   standing_water_fraction: number;
+  shade_fraction?: number;
   reconstruction_rmse: number;
+  endmember_fractions?: Record<string, number>;
 }
 
 export interface SamCandidate {

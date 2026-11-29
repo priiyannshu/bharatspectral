@@ -115,10 +115,13 @@ def vertex_component_analysis(
     return extracted_endmembers, indices_arr
 
 
-def load_reference_library(library_path: Optional[str] = None) -> List[Dict[str, Any]]:
+def load_endmember_library_with_wavelengths(
+    library_path: Optional[str] = None,
+) -> Tuple[Optional[np.ndarray], List[Dict[str, Any]]]:
     """
-    Loads reference endmember library from JSON file.
-    Defaults to data/processed/spectral_libraries/endmembers_india.json or platform/data_seed/endmembers_india.json.
+    Loads reference or scene-VCA endmember library from JSON file along with its wavelength grid.
+    Supports both dict-based libraries (endmembers_india.json) and list-based VCA files
+    (*.vca_endmembers.json).
     """
     candidate_paths = [
         library_path,
@@ -131,17 +134,40 @@ def load_reference_library(library_path: Optional[str] = None) -> List[Dict[str,
         if p and os.path.exists(p):
             with open(p, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            ref_list = []
-            if "endmembers" in data:
-                for k, v in data["endmembers"].items():
+            raw_wls = data.get("wavelengths")
+            wls = np.asarray(raw_wls, dtype=np.float64) if raw_wls else None
+            ref_list: List[Dict[str, Any]] = []
+            ems = data.get("endmembers")
+            if isinstance(ems, dict):
+                for k, v in ems.items():
                     ref_list.append({
                         "id": k,
                         "label": v.get("label", k),
-                        "reflectance": v.get("reflectance", [])
+                        "category": v.get("category"),
+                        "reflectance": v.get("reflectance", []),
                     })
-            return ref_list
+            elif isinstance(ems, list):
+                for idx, v in enumerate(ems):
+                    em_id = v.get("id") or f"vca_{v.get('endmember_index', idx)}"
+                    label = v.get("label") or v.get("top_match") or em_id
+                    ref_list.append({
+                        "id": em_id,
+                        "label": label,
+                        "category": v.get("category"),
+                        "reflectance": v.get("reflectance", []),
+                    })
+            return wls, ref_list
 
-    return []
+    return None, []
+
+
+def load_reference_library(library_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """
+    Loads reference endmember library from JSON file.
+    Defaults to data/processed/spectral_libraries/endmembers_india.json or platform/data_seed/endmembers_india.json.
+    """
+    _, ref_list = load_endmember_library_with_wavelengths(library_path)
+    return ref_list
 
 
 def label_endmembers_with_sam(

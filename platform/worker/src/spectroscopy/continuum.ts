@@ -57,57 +57,123 @@ export function computeUpperConvexHull(x: number[], y: number[], validIndices?: 
   return hull;
 }
 
+function interpLinear1D(x: number[], y: number[], targetX: number): number {
+  const n = x.length;
+  if (n === 0) return 0.0;
+  if (targetX <= x[0]) return y[0];
+  if (targetX >= x[n - 1]) return y[n - 1];
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (x[mid] <= targetX) lo = mid;
+    else hi = mid;
+  }
+  const dx = x[hi] - x[lo];
+  if (Math.abs(dx) < 1e-7) return y[lo];
+  const t = (targetX - x[lo]) / dx;
+  return y[lo] + t * (y[hi] - y[lo]);
+}
+
+function computeChlorophyllAuc(
+  wavelengths: number[],
+  rawCr: number[],
+  lowNm = 650.0,
+  highNm = 700.0
+): number {
+  const n = wavelengths.length;
+  if (n < 2 || wavelengths[n - 1] <= lowNm || wavelengths[0] >= highNm) {
+    return 0.0;
+  }
+  const depths = rawCr.map((c) => Math.max(0.0, Math.min(1.0, 1.0 - c)));
+  const wPts: number[] = [];
+  const dPts: number[] = [];
+
+  if (wavelengths[0] <= lowNm) {
+    wPts.push(lowNm);
+    dPts.push(interpLinear1D(wavelengths, depths, lowNm));
+  }
+  for (let i = 0; i < n; i++) {
+    if (wavelengths[i] > lowNm && wavelengths[i] < highNm) {
+      wPts.push(wavelengths[i]);
+      dPts.push(depths[i]);
+    }
+  }
+  if (wavelengths[n - 1] >= highNm) {
+    wPts.push(highNm);
+    dPts.push(interpLinear1D(wavelengths, depths, highNm));
+  }
+
+  let auc = 0.0;
+  for (let k = 0; k < wPts.length - 1; k++) {
+    auc += 0.5 * (dPts[k] + dPts[k + 1]) * (wPts[k + 1] - wPts[k]);
+  }
+  return auc;
+}
+
 /**
- * Evaluates continuum removal and calculates diagnostic parameters.
+ * Evaluates continuum removal and calculates diagnostic parameters (matching Python engine).
  */
 export function computeContinuumRemoval(
   wavelengths: number[],
   reflectance: number[],
-  validBandIndices?: number[]
+  validBandIndices?: number[],
+  rawReflectance?: number[]
 ): ContinuumRemovalResult {
   const n = wavelengths.length;
-  const validSet = new Set(
+  const rawArr = rawReflectance || reflectance;
+  const baseValidSet = new Set(
     validBandIndices && validBandIndices.length >= 2
       ? validBandIndices
       : wavelengths.map((_, i) => i).filter((i) => !isBandMasked(wavelengths[i]))
   );
-  const hullVertices = computeUpperConvexHull(wavelengths, reflectance, validBandIndices);
-
-  const hullReflectance = new Array<number>(n);
-  const continuumRemoved = new Array<number>(n);
-
-  let vIdx = 0;
-  for (let i = 0; i < n; i++) {
-    const wl = wavelengths[i];
-
-    // Advance to matching hull segment
-    while (vIdx < hullVertices.length - 2 && wl > hullVertices[vIdx + 1].x) {
-      vIdx++;
-    }
-
-    const pA = hullVertices[vIdx];
-    const pB = hullVertices[Math.min(vIdx + 1, hullVertices.length - 1)];
-
-    let baseline = pA.y;
-    if (pB.x > pA.x) {
-      const slope = (pB.y - pA.y) / (pB.x - pA.x);
-      baseline = pA.y + slope * (wl - pA.x);
-    }
-    // Baseline cannot be lower than actual reflectance on valid bands
-    if (validSet.has(i)) {
-      baseline = Math.max(baseline, reflectance[i]);
-    }
-    hullReflectance[i] = Math.round(baseline * 10000) / 10000;
-
-    const cr = baseline > 0.001 ? reflectance[i] / baseline : 1.0;
-    continuumRemoved[i] = Math.round(Math.min(1.0, Math.max(0.0, cr)) * 10000) / 10000;
+  const cleanMask = wavelengths.map(
+    (_, i) => baseValidSet.has(i) && Number.isFinite(rawArr[i]) && rawArr[i] >= 0.0 && rawArr[i] <= 1.0
+  );
+  let activeIndices = wavelengths.map((_, i) => i).filter((i) => cleanMask[i]);
+  if (activeIndices.length < 2) {
+    activeIndices = wavelengths.map((_, i) => i).filter((i) => Number.isFinite(reflectance[i]));
   }
 
-  // 1. Diagnostic Absorption Depths: D = 1 - CR
+  const hullVertices = computeUpperConvexHull(wavelengths, reflectance, activeIndices);
+  const rawHull = new Array<number>(n);
+  const rawCr = new Array<number>(n);
+
+  let vIdx = 0;
+  const lastH = hullVertices.length - 1;
+  for (let i = 0; i < n; i++) {
+    const wl = wavelengths[i];
+    let baseline: number;
+
+    if (hullVertices.length === 0) {
+      baseline = Math.max(0.0, reflectance[i]);
+    } else if (wl <= hullVertices[0].x) {
+      baseline = hullVertices[0].y;
+    } else if (wl >= hullVertices[lastH].x) {
+      baseline = hullVertices[lastH].y;
+    } else {
+      while (vIdx < lastH - 1 && wl > hullVertices[vIdx + 1].x) {
+        vIdx++;
+      }
+      const pA = hullVertices[vIdx];
+      const pB = hullVertices[Math.min(vIdx + 1, lastH)];
+      const dx = pB.x - pA.x;
+      baseline = dx > 1e-9 ? pA.y + ((pB.y - pA.y) / dx) * (wl - pA.x) : pA.y;
+    }
+
+    if (cleanMask[i]) {
+      baseline = Math.max(baseline, reflectance[i]);
+    }
+    rawHull[i] = baseline;
+    const cr = baseline > 5e-3 ? reflectance[i] / baseline : 1.0;
+    rawCr[i] = Math.min(1.0, Math.max(0.0, cr));
+  }
+
+  // 1. Diagnostic Absorption Depths computed on unrounded hull/reflectance
   const crAt = (targetNm: number) => {
     const r = getReflectanceAt(wavelengths, reflectance, targetNm);
-    const h = getReflectanceAt(wavelengths, hullReflectance, targetNm);
-    return h > 0.001 ? Math.min(1.0, r / h) : 1.0;
+    const h = getReflectanceAt(wavelengths, rawHull, targetNm);
+    return h > 5e-3 ? Math.min(1.0, Math.max(0.0, r / h)) : 1.0;
   };
 
   const chlDepth = Math.max(0.0, 1.0 - crAt(680.0));
@@ -115,30 +181,58 @@ export function computeContinuumRemoval(
   const celluloseDepth = Math.max(0.0, 1.0 - crAt(2100.0));
   const clayDepth = Math.max(0.0, 1.0 - crAt(2200.0));
 
-  // 2. Area Under Curve (AUC) for Chlorophyll (650 to 700 nm)
-  let chlAuc = 0.0;
-  for (let i = 0; i < n - 1; i++) {
-    const w1 = wavelengths[i];
-    const w2 = wavelengths[i + 1];
-    if (w2 >= 650.0 && w1 <= 700.0) {
-      const d1 = 1.0 - continuumRemoved[i];
-      const d2 = 1.0 - continuumRemoved[i + 1];
-      const dw = w2 - w1;
-      chlAuc += 0.5 * (d1 + d2) * dw;
+  // 2. Area Under Curve (AUC) strictly bounded to [650, 700] nm
+  const chlAuc = computeChlorophyllAuc(wavelengths, rawCr, 650.0, 700.0);
+
+  // 3. Red-Edge Inflection Point lambda_re (3-point binomial smoothed derivative in 700-745 nm)
+  const reRegionWls = wavelengths.filter((wl) => wl >= 690.0 && wl <= 755.0);
+  let rEval = reflectance;
+  if (reRegionWls.length >= 5) {
+    const diffs: number[] = [];
+    for (let k = 1; k < reRegionWls.length; k++) diffs.push(reRegionWls[k] - reRegionWls[k - 1]);
+    diffs.sort((a, b) => a - b);
+    const medianStep = diffs[Math.floor(diffs.length / 2)];
+    if (medianStep <= 15.0) {
+      const rSmooth = [...reflectance];
+      for (let i = 1; i < n - 1; i++) {
+        if (wavelengths[i] >= 685.0 && wavelengths[i] <= 760.0) {
+          if (
+            i >= 2 &&
+            i <= n - 3 &&
+            cleanMask[i - 2] &&
+            cleanMask[i - 1] &&
+            cleanMask[i] &&
+            cleanMask[i + 1] &&
+            cleanMask[i + 2]
+          ) {
+            rSmooth[i] =
+              (reflectance[i - 2] +
+                2.0 * reflectance[i - 1] +
+                3.0 * reflectance[i] +
+                2.0 * reflectance[i + 1] +
+                reflectance[i + 2]) /
+              9.0;
+          } else if (cleanMask[i - 1] && cleanMask[i] && cleanMask[i + 1]) {
+            rSmooth[i] = 0.25 * reflectance[i - 1] + 0.5 * reflectance[i] + 0.25 * reflectance[i + 1];
+          }
+        }
+      }
+      rEval = rSmooth;
     }
   }
 
-  // 3. Red-Edge Inflection Point lambda_re (First derivative peak in 700-745 nm)
   let maxSlope = -Infinity;
   let reInflection = 718.0;
-
   for (let i = 1; i < n - 1; i++) {
     const wl = wavelengths[i];
-    if (wl >= 700.0 && wl <= 745.0) {
-      const slope = (reflectance[i + 1] - reflectance[i - 1]) / (wavelengths[i + 1] - wavelengths[i - 1]);
-      if (slope > maxSlope) {
-        maxSlope = slope;
-        reInflection = wl;
+    if (wl >= 700.0 && wl <= 745.0 && cleanMask[i - 1] && cleanMask[i] && cleanMask[i + 1]) {
+      const dw = wavelengths[i + 1] - wavelengths[i - 1];
+      if (dw > 1e-7) {
+        const slope = (rEval[i + 1] - rEval[i - 1]) / dw;
+        if (slope > maxSlope) {
+          maxSlope = slope;
+          reInflection = wl;
+        }
       }
     }
   }
@@ -149,8 +243,8 @@ export function computeContinuumRemoval(
   const redEdgeShift = reInflection - 720.0;
 
   return {
-    hull_reflectance: hullReflectance,
-    continuum_removed: continuumRemoved,
+    hull_reflectance: rawHull.map((v) => Math.round(v * 10000) / 10000),
+    continuum_removed: rawCr.map((v) => Math.round(v * 10000) / 10000),
     diagnostics: {
       chlorophyll_depth_680nm: Math.round(chlDepth * 1000) / 1000,
       chlorophyll_auc: Math.round(chlAuc * 100) / 100,

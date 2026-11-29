@@ -19,12 +19,33 @@ export const TelemetryHUD: React.FC<TelemetryHUDProps> = ({ payload, onOpenCopil
   const sub = payload.subpixel_abundances;
   const sam = payload.sam_classification;
 
-  // Percentage calculations
-  const pGreen = Math.round(sub.healthy_crop_fraction * 100);
-  const pStressed = Math.round(sub.stressed_crop_fraction * 100);
-  const pSoil = Math.round(sub.exposed_soil_fraction * 100);
-  const pResidue = Math.round(sub.dry_residue_fraction * 100);
-  const pWater = Math.round(sub.standing_water_fraction * 100);
+  // Largest-Remainder (Hamilton) integer apportionment so material percentages always sum to 100%
+  const rawFracs = [
+    sub.healthy_crop_fraction,
+    sub.stressed_crop_fraction,
+    sub.exposed_soil_fraction,
+    sub.dry_residue_fraction,
+    sub.standing_water_fraction,
+  ];
+  const rawSum = rawFracs.reduce((a, b) => a + b, 0);
+  let pGreen = 0;
+  let pStressed = 0;
+  let pSoil = 0;
+  let pResidue = 0;
+  let pWater = 0;
+  if (rawSum > 1e-6) {
+    const exactPcts = rawFracs.map((v) => (v / rawSum) * 100);
+    const floors = exactPcts.map((v) => Math.floor(v));
+    let remainder = 100 - floors.reduce((a, b) => a + b, 0);
+    const order = exactPcts
+      .map((v, i) => ({ idx: i, frac: v - floors[i] }))
+      .sort((a, b) => b.frac - a.frac);
+    for (let k = 0; k < remainder; k++) {
+      floors[order[k % order.length].idx] += 1;
+    }
+    [pGreen, pStressed, pSoil, pResidue, pWater] = floors;
+  }
+  const pShade = sub.shade_fraction ? Math.round(sub.shade_fraction * 100) : 0;
 
   return (
     <div className="w-full glass-panel rounded-xl p-4 space-y-4 text-xs">
@@ -166,6 +187,12 @@ export const TelemetryHUD: React.FC<TelemetryHUDProps> = ({ payload, onOpenCopil
               <span className="flex items-center space-x-1 text-cyan-400">
                 <span className="w-2 h-2 rounded bg-cyan-500 inline-block" />
                 <span>Water: {pWater}%</span>
+              </span>
+            )}
+            {pShade > 0 && (
+              <span className="flex items-center space-x-1 text-slate-400">
+                <span className="w-2 h-2 rounded bg-slate-500 inline-block" />
+                <span>Shade: {pShade}%</span>
               </span>
             )}
           </div>

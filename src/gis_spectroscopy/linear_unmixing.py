@@ -13,7 +13,7 @@ Features a dual-engine architecture:
 - Calculates reconstruction residual error (RMSE_A).
 """
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from typing import Dict, List, Tuple, Sequence, Optional, Union, Any
 import logging
 import numpy as np
@@ -30,7 +30,8 @@ logger = logging.getLogger("BharatSpectral.LSU")
 @dataclass
 class SubpixelAbundances:
     """
-    Standard typed subpixel abundance container matching Section 3 specification.
+    Standard typed subpixel abundance container matching Section 3 specification,
+    extended with photometric shade tracking and dynamic endmember fractions.
     """
     healthy_crop_fraction: float
     stressed_crop_fraction: float
@@ -38,16 +39,55 @@ class SubpixelAbundances:
     dry_residue_fraction: float
     standing_water_fraction: float
     reconstruction_rmse: float
+    shade_fraction: float = 0.0
+    endmember_fractions: Optional[Dict[str, float]] = None
 
-    def to_dict(self) -> Dict[str, float]:
-        return {
+    def to_dict(self, include_endmember_fractions: bool = False) -> Dict[str, Any]:
+        d: Dict[str, Any] = {
             "healthy_crop_fraction": float(self.healthy_crop_fraction),
             "stressed_crop_fraction": float(self.stressed_crop_fraction),
             "exposed_soil_fraction": float(self.exposed_soil_fraction),
             "dry_residue_fraction": float(self.dry_residue_fraction),
             "standing_water_fraction": float(self.standing_water_fraction),
+            "shade_fraction": float(self.shade_fraction),
             "reconstruction_rmse": float(self.reconstruction_rmse),
         }
+        if include_endmember_fractions and self.endmember_fractions is not None:
+            d["endmember_fractions"] = {k: float(v) for k, v in self.endmember_fractions.items()}
+        return d
+
+
+SHADE_ENDMEMBER_ID = "photometric_shade"
+SHADE_REFLECTANCE = 0.01
+
+_BUCKET_KEYWORDS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ("shade", ("photometric_shade", "shade", "shadow")),
+    ("standing_water", ("standing_water", "water", "wetland", "flooded", "pond", "river", "lake", "reservoir")),
+    ("dry_residue", ("dry_crop_residue", "residue", "stubble", "straw", "litter", "cellulose", "lignin", "triticum", "oryza", "dry_grass")),
+    ("exposed_soil", ("black_cotton_soil", "soil", "vertisol", "regur", "clay", "smectite", "kaolinite", "montmorillonite", "quartz", "calcite", "sand", "loam", "bare", "mineral")),
+    ("stressed_crop", ("stressed_crop", "stressed", "chlorotic", "senesc", "glycine", "blight", "wilt")),
+    ("healthy_crop", ("green_healthy_canopy", "healthy", "green", "canopy", "gossypium", "paddy", "vegetation", "leaf", "crop")),
+)
+
+
+def classify_endmember_bucket(
+    key: str,
+    label: Optional[str] = None,
+    category: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Maps arbitrary library/VCA endmember keys or labels to canonical landcover buckets
+    ('healthy_crop', 'stressed_crop', 'exposed_soil', 'dry_residue', 'standing_water', 'shade').
+    """
+    valid_buckets = {"healthy_crop", "stressed_crop", "exposed_soil", "dry_residue", "standing_water", "shade"}
+    if category and category in valid_buckets:
+        return category
+
+    haystack = f"{key} {label or ''}".lower()
+    for bucket, tokens in _BUCKET_KEYWORDS:
+        if any(tok in haystack for tok in tokens):
+            return bucket
+    return None
 
 
 def project_onto_simplex_1d(v: np.ndarray) -> np.ndarray:
@@ -132,11 +172,111 @@ def project_onto_simplex_batch(V: np.ndarray) -> np.ndarray:
     return result
 
 
+def solve_fcls_active_set(
+    pixel_reflectance: np.ndarray,
+    endmember_matrix: np.ndarray,
+    M: Optional[np.ndarray] = None,
+) -> Tuple[np.ndarray, float]:
+    """
+    Exact Active-Set Simplex QP solver for Fully Constrained Linear Spectral Unmixing (FCLS).
+    Solves min 0.5 * a^T M a - b^T a subject to a >= 0, sum(a) == 1 to machine precision
+    regardless of endmember matrix condition number.
+    """
+    y = np.asarray(pixel_reflectance, dtype=np.float64)
+    E = np.asarray(endmember_matrix, dtype=np.float64)
+    B, p = E.shape
+    if p == 0 or B == 0:
+        return np.array([], dtype=np.float64), 0.0
+    if p == 1:
+        alpha = np.array([1.0], dtype=np.float64)
+        residual = y - E[:, 0]
+        return alpha, float(np.sqrt(np.mean(residual ** 2)))
+
+    if p > 20:
+        return solve_fcls_pgd(y, E, max_iter=400, tol=1e-7, M=M)
+
+    if M is None:
+        M = E.T @ E
+    b_vec = E.T @ y
+
+    diag = np.diag(M)
+    k0 = int(np.argmin(0.5 * diag - b_vec))
+    alpha = np.zeros(p, dtype=np.float64)
+    alpha[k0] = 1.0
+    free: List[int] = [k0]
+    free_set = {k0}
+
+    max_pivots = max(24, 5 * p)
+    for _ in range(max_pivots):
+        m = len(free)
+        if m == 1:
+            alpha_f = np.array([1.0], dtype=np.float64)
+        else:
+            K = np.zeros((m + 1, m + 1), dtype=np.float64)
+            K[:m, :m] = M[np.ix_(free, free)]
+            K[:m, :m].flat[:: m + 1] += 1e-12
+            K[:m, m] = 1.0
+            K[m, :m] = 1.0
+            rhs = np.empty(m + 1, dtype=np.float64)
+            rhs[:m] = b_vec[free]
+            rhs[m] = 1.0
+            try:
+                sol = np.linalg.solve(K, rhs)
+            except np.linalg.LinAlgError:
+                sol, *_ = np.linalg.lstsq(K, rhs, rcond=None)
+            alpha_f = sol[:m]
+
+        min_pos = int(np.argmin(alpha_f))
+        if alpha_f[min_pos] < -1e-11:
+            best_gamma = 1.0
+            drop_pos = min_pos
+            for pos, g_idx in enumerate(free):
+                if alpha_f[pos] < 0.0:
+                    denom = alpha[g_idx] - alpha_f[pos]
+                    gamma = alpha[g_idx] / denom if denom > 1e-15 else 0.0
+                    if gamma < best_gamma:
+                        best_gamma = gamma
+                        drop_pos = pos
+            best_gamma = max(0.0, min(1.0, best_gamma))
+            for pos, g_idx in enumerate(free):
+                alpha[g_idx] = alpha[g_idx] + best_gamma * (alpha_f[pos] - alpha[g_idx])
+            drop_var = free.pop(drop_pos)
+            alpha[drop_var] = 0.0
+            free_set.remove(drop_var)
+            continue
+
+        alpha.fill(0.0)
+        for pos, g_idx in enumerate(free):
+            alpha[g_idx] = max(0.0, float(alpha_f[pos]))
+
+        grad = M @ alpha - b_vec
+        lam = float(np.mean(grad[free]))
+        best_enter = -1
+        best_g = -1e-11
+        for i in range(p):
+            if i not in free_set:
+                g = float(grad[i] - lam)
+                if g < best_g:
+                    best_g = g
+                    best_enter = i
+        if best_enter == -1:
+            break
+        free.append(best_enter)
+        free_set.add(best_enter)
+
+    alpha = project_onto_simplex_1d(alpha)
+    residual = y - (E @ alpha)
+    rmse = float(np.sqrt(np.mean(residual ** 2)))
+    return alpha, rmse
+
+
 def solve_fcls_pgd(
     pixel_reflectance: np.ndarray,
     endmember_matrix: np.ndarray,
-    max_iter: int = 100,
-    tol: float = 1e-6
+    max_iter: int = 300,
+    tol: float = 1e-6,
+    M: Optional[np.ndarray] = None,
+    lipschitz_const: Optional[float] = None,
 ) -> Tuple[np.ndarray, float]:
     """
     Accelerated Projected Gradient Descent (FISTA) solver for FCLS unmixing on a single pixel.
@@ -152,12 +292,16 @@ def solve_fcls_pgd(
     B, p = E.shape
 
     # Gram matrix M = E^T * E (p x p) and b_vec = E^T * y (p,)
-    M = E.T @ E
+    if M is None:
+        M = E.T @ E
     b_vec = E.T @ y
 
     # Exact Lipschitz constant L = max eigenvalue of M
-    eigenvals = np.linalg.eigvalsh(M)
-    L = max(1e-4, float(eigenvals[-1]))
+    if lipschitz_const is None:
+        eigenvals = np.linalg.eigvalsh(M)
+        L = max(1e-4, float(eigenvals[-1]))
+    else:
+        L = max(1e-4, float(lipschitz_const))
     step_size = 1.0 / L
 
     alpha = np.full(p, 1.0 / p, dtype=np.float64)
@@ -270,8 +414,8 @@ def solve_fcls_scipy(
 def solve_fcls_batch_pgd(
     pixels: np.ndarray,
     endmember_matrix: np.ndarray,
-    max_iter: int = 100,
-    tol: float = 1e-5
+    max_iter: int = 300,
+    tol: float = 1e-6
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
     High-throughput batch FCLS solver using vectorized Accelerated Projected Gradient Descent (FISTA).
@@ -327,7 +471,7 @@ def unmix_pixel(
     pixel_reflectance: Sequence[float],
     endmembers_dict: Dict[str, Sequence[float]],
     valid_band_indices: Optional[Sequence[int]] = None,
-    solver: str = "pgd"
+    solver: str = "active_set"
 ) -> Tuple[Dict[str, float], float]:
     """
     Unmixes a single pixel against an endmember dictionary {endmember_name: spectrum}.
@@ -355,31 +499,94 @@ def unmix_pixel(
         alpha, rmse = solve_fcls_scipy(y, E, method="slsqp")
     elif solver == "nnls" and SCIPY_AVAILABLE:
         alpha, rmse = solve_fcls_nnls_augmented(y, E)
-    else:
+    elif solver == "pgd":
         alpha, rmse = solve_fcls_pgd(y, E)
+    else:
+        alpha, rmse = solve_fcls_active_set(y, E)
 
     abundances = {keys[i]: round(float(alpha[i]), 3) for i in range(p)}
     return abundances, round(rmse, 4)
+
+
+def aggregate_abundances_to_buckets(
+    raw_abundances: Dict[str, float],
+    rmse: float,
+    endmember_metadata: Optional[Dict[str, Dict[str, Any]]] = None,
+    normalize_shade: bool = True,
+) -> SubpixelAbundances:
+    """
+    Aggregates arbitrary endmember fractions (including VCA/USGS/regional libraries and
+    photometric shade) into canonical biophysical cover buckets without zeroing out
+    non-legacy endmember keys.
+    """
+    buckets: Dict[str, float] = {
+        "healthy_crop": 0.0,
+        "stressed_crop": 0.0,
+        "exposed_soil": 0.0,
+        "dry_residue": 0.0,
+        "standing_water": 0.0,
+    }
+    shade_frac = 0.0
+    unmatched = 0.0
+
+    for k, frac in raw_abundances.items():
+        meta = (endmember_metadata or {}).get(k, {})
+        bucket = classify_endmember_bucket(k, label=meta.get("label"), category=meta.get("category"))
+        if bucket == "shade":
+            shade_frac += float(frac)
+        elif bucket in buckets:
+            buckets[bucket] += float(frac)
+        else:
+            unmatched += float(frac)
+
+    # Fold unmatched non-shade mineral/surface fractions into exposed_soil fallback if non-zero
+    if unmatched > 0.0:
+        buckets["exposed_soil"] += unmatched
+
+    non_shade_total = sum(buckets.values())
+    if normalize_shade and shade_frac > 0.0 and non_shade_total > 1e-6:
+        scale = 1.0 / non_shade_total
+        for b_key in buckets:
+            buckets[b_key] *= scale
+
+    return SubpixelAbundances(
+        healthy_crop_fraction=round(buckets["healthy_crop"], 3),
+        stressed_crop_fraction=round(buckets["stressed_crop"], 3),
+        exposed_soil_fraction=round(buckets["exposed_soil"], 3),
+        dry_residue_fraction=round(buckets["dry_residue"], 3),
+        standing_water_fraction=round(buckets["standing_water"], 3),
+        shade_fraction=round(shade_frac, 3),
+        reconstruction_rmse=round(float(rmse), 4),
+        endmember_fractions={k: round(float(v), 3) for k, v in raw_abundances.items()},
+    )
 
 
 def compute_standard_subpixel_abundances(
     pixel_reflectance: Sequence[float],
     reference_endmembers: Dict[str, Sequence[float]],
     valid_band_indices: Optional[Sequence[int]] = None,
-    solver: str = "pgd"
+    solver: str = "active_set",
+    include_shade: bool = True,
+    endmember_metadata: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> SubpixelAbundances:
     """
-    Standard FCLS unmixing returning typed SubpixelAbundances matching Section 3 specification.
+    Standard FCLS unmixing supporting arbitrary regional/VCA endmember dictionaries
+    and optional photometric shade normalization (preventing shadow-water collapse).
     """
-    abundances, rmse = unmix_pixel(pixel_reflectance, reference_endmembers, valid_band_indices, solver=solver)
+    em_dict: Dict[str, Sequence[float]] = dict(reference_endmembers)
+    if include_shade and em_dict and not any(
+        classify_endmember_bucket(k, (endmember_metadata or {}).get(k, {}).get("label")) == "shade"
+        for k in em_dict
+    ):
+        n_bands = len(pixel_reflectance)
+        em_dict[SHADE_ENDMEMBER_ID] = np.full(n_bands, SHADE_REFLECTANCE, dtype=np.float64)
 
-    return SubpixelAbundances(
-        healthy_crop_fraction=abundances.get("green_healthy_canopy", 0.0),
-        stressed_crop_fraction=abundances.get("stressed_crop", 0.0),
-        exposed_soil_fraction=abundances.get("black_cotton_soil", 0.0),
-        dry_residue_fraction=abundances.get("dry_crop_residue", 0.0),
-        standing_water_fraction=abundances.get("standing_water", 0.0),
-        reconstruction_rmse=rmse,
+    abundances, rmse = unmix_pixel(pixel_reflectance, em_dict, valid_band_indices, solver=solver)
+    return aggregate_abundances_to_buckets(
+        abundances,
+        rmse,
+        endmember_metadata=endmember_metadata,
+        normalize_shade=include_shade,
     )
 
 

@@ -12,7 +12,6 @@ import { getOverlayImageUrl } from "../lib/api";
 interface MapCanvasProps {
   manifest: FlightlinesManifest | null;
   selectedFlightlineId: string;
-  onSelectFlightline: (id: string) => void;
   selectedCoord: { lat: number; lon: number } | null;
   onSelectPixel: (lat: number, lon: number, flightlineId: string) => void;
   basemapMode: BasemapMode;
@@ -23,16 +22,23 @@ interface MapCanvasProps {
 
 const CARTO_API_KEY = "cb1_4s1w_1_71402736b23141ec84d29e44";
 
+const CARTO_DARK_TILES = [
+  `https://a.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png?key=${CARTO_API_KEY}`,
+  `https://b.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png?key=${CARTO_API_KEY}`,
+  `https://c.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png?key=${CARTO_API_KEY}`,
+];
+
+const SATELLITE_TILES = [
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+];
+
 const DARK_STYLE: any = {
   version: 8,
+  glyphs: "https://tiles.basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf",
   sources: {
     "carto-dark": {
       type: "raster",
-      tiles: [
-        `https://a.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png?key=${CARTO_API_KEY}`,
-        `https://b.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png?key=${CARTO_API_KEY}`,
-        `https://c.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png?key=${CARTO_API_KEY}`,
-      ],
+      tiles: CARTO_DARK_TILES,
       tileSize: 256,
       attribution: "© CARTO, © OpenStreetMap",
     },
@@ -48,20 +54,40 @@ const DARK_STYLE: any = {
   ],
 };
 
-const SATELLITE_TILES = [
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-];
+function pointInRing(lon: number, lat: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersect = yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-15) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
 
-const CARTO_DARK_TILES = [
-  `https://a.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png?key=${CARTO_API_KEY}`,
-  `https://b.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png?key=${CARTO_API_KEY}`,
-  `https://c.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}@2x.png?key=${CARTO_API_KEY}`,
-];
+function getFeatureRing(fl: FlightlineFeature): number[][] {
+  if (fl.geometry?.coordinates?.[0] && fl.geometry.coordinates[0].length >= 3) {
+    return fl.geometry.coordinates[0];
+  }
+  const c = fl.properties.corners_lonlat;
+  if (c && c.length === 4) {
+    return [c[0], c[1], c[2], c[3], c[0]];
+  }
+  const [minLon, minLat, maxLon, maxLat] = fl.properties.bbox;
+  return [
+    [minLon, minLat],
+    [maxLon, minLat],
+    [maxLon, maxLat],
+    [minLon, maxLat],
+    [minLon, minLat],
+  ];
+}
 
 export const MapCanvas: React.FC<MapCanvasProps> = ({
   manifest,
   selectedFlightlineId,
-  onSelectFlightline,
   selectedCoord,
   onSelectPixel,
   basemapMode,
@@ -72,19 +98,15 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markerRef = useRef<Marker | null>(null);
+  const styleReadyRef = useRef(false);
+  const overlayStatusRef = useRef<Map<string, "ok" | "missing">>(new Map());
 
   // Fresh refs to prevent stale closure bugs inside event listeners
   const manifestRef = useRef(manifest);
   manifestRef.current = manifest;
 
-  const selectedFlightlineIdRef = useRef(selectedFlightlineId);
-  selectedFlightlineIdRef.current = selectedFlightlineId;
-
   const onSelectPixelRef = useRef(onSelectPixel);
   onSelectPixelRef.current = onSelectPixel;
-
-  const onSelectFlightlineRef = useRef(onSelectFlightline);
-  onSelectFlightlineRef.current = onSelectFlightline;
 
   const bandModeRef = useRef(bandMode);
   bandModeRef.current = bandMode;
@@ -92,8 +114,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
   const opacityRef = useRef(opacity);
   opacityRef.current = opacity;
 
+  const basemapModeRef = useRef(basemapMode);
+  basemapModeRef.current = basemapMode;
+
   const ensureBoundaryLayers = (map: MapLibreMap) => {
-    // 1. India National Boundary
     if (!map.getSource("india-boundary")) {
       map.addSource("india-boundary", {
         type: "geojson",
@@ -111,7 +135,6 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       });
     }
 
-    // 2. State Administrative Boundaries
     if (!map.getSource("states-boundary")) {
       map.addSource("states-boundary", {
         type: "geojson",
@@ -131,55 +154,106 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     }
   };
 
-  const getImageQuad = (fl: FlightlineFeature): [[number, number], [number, number], [number, number], [number, number]] => {
+  const getImageQuad = (
+    fl: FlightlineFeature
+  ): [[number, number], [number, number], [number, number], [number, number]] => {
     const c = fl.properties.corners_lonlat;
     if (c && c.length === 4) {
       return [c[0], c[1], c[2], c[3]];
     }
     const [minLon, minLat, maxLon, maxLat] = fl.properties.bbox;
     return [
-      [minLon, maxLat], // top-left
-      [maxLon, maxLat], // top-right
-      [maxLon, minLat], // bottom-right
-      [minLon, minLat], // bottom-left
+      [minLon, maxLat],
+      [maxLon, maxLat],
+      [maxLon, minLat],
+      [minLon, minLat],
     ];
   };
 
-  const ensureRasterOverlays = (map: MapLibreMap, data: FlightlinesManifest) => {
-    for (const fl of data.features) {
-      if (!fl.properties.overlays) continue;
-      const srcId = `flightline-img-${fl.id}`;
-      const layerId = `flightline-raster-${fl.id}`;
-      const coords = getImageQuad(fl);
-      const url = getOverlayImageUrl(fl.id, bandModeRef.current);
+  const probeOverlayAvailable = async (flId: string, mode: BandRenderingMode): Promise<boolean> => {
+    const key = `${flId}:${mode}`;
+    const cached = overlayStatusRef.current.get(key);
+    if (cached) return cached === "ok";
 
-      const existing = map.getSource(srcId) as maplibregl.ImageSource | undefined;
-      if (!existing) {
-        map.addSource(srcId, {
-          type: "image",
-          url,
-          coordinates: coords,
-        });
-        map.addLayer(
-          {
-            id: layerId,
-            type: "raster",
-            source: srcId,
-            paint: {
-              "raster-opacity": opacityRef.current,
-              "raster-resampling": "nearest",
+    const url = getOverlayImageUrl(flId, mode);
+    try {
+      const res = await fetch(url, { method: "HEAD" });
+      const status = res.ok ? "ok" : "missing";
+      overlayStatusRef.current.set(key, status);
+      return res.ok;
+    } catch {
+      overlayStatusRef.current.set(key, "missing");
+      return false;
+    }
+  };
+
+  const syncRasterOverlays = async (map: MapLibreMap, data: FlightlinesManifest, mode: BandRenderingMode) => {
+    let anyVisible = false;
+
+    await Promise.all(
+      data.features.map(async (fl) => {
+        const srcId = `flightline-img-${fl.id}`;
+        const layerId = `flightline-raster-${fl.id}`;
+        if (!fl.properties.overlays || !fl.properties.overlays[mode]) {
+          if (map.getLayer(layerId)) {
+            map.setLayoutProperty(layerId, "visibility", "none");
+          }
+          return;
+        }
+
+        const ok = await probeOverlayAvailable(fl.id, mode);
+        if (!mapRef.current || !styleReadyRef.current || bandModeRef.current !== mode) {
+          return;
+        }
+
+        if (!ok) {
+          if (map.getLayer(layerId)) {
+            map.setLayoutProperty(layerId, "visibility", "none");
+          }
+          return;
+        }
+
+        anyVisible = true;
+        const coords = getImageQuad(fl);
+        const url = getOverlayImageUrl(fl.id, mode);
+        const existing = map.getSource(srcId) as maplibregl.ImageSource | undefined;
+
+        if (!existing) {
+          map.addSource(srcId, {
+            type: "image",
+            url,
+            coordinates: coords,
+          });
+          map.addLayer(
+            {
+              id: layerId,
+              type: "raster",
+              source: srcId,
+              paint: {
+                "raster-opacity": opacityRef.current,
+                "raster-resampling": "nearest",
+                "raster-fade-duration": 0,
+              },
             },
-          },
-          map.getLayer("flightlines-line") ? "flightlines-line" : undefined
-        );
-      } else {
-        existing.updateImage({ url, coordinates: coords });
-      }
+            map.getLayer("flightlines-line") ? "flightlines-line" : undefined
+          );
+        } else {
+          existing.updateImage({ url, coordinates: coords });
+          if (map.getLayer(layerId)) {
+            map.setLayoutProperty(layerId, "visibility", "visible");
+          }
+        }
+      })
+    );
+
+    if (mapRef.current && styleReadyRef.current && map.getLayer("flightlines-fill")) {
+      map.setPaintProperty("flightlines-fill", "fill-color", getFillColor(mode));
+      map.setPaintProperty("flightlines-fill", "fill-opacity", anyVisible ? 0.04 : opacityRef.current * 0.45);
     }
   };
 
   const ensureCorridorLayers = (map: MapLibreMap, data: FlightlinesManifest) => {
-    const hasRealOverlays = data.features.some((fl) => Boolean(fl.properties.overlays));
+    const hasOverlayMeta = data.features.some((fl) => Boolean(fl.properties.overlays));
 
     if (!map.getSource("flightlines-source")) {
       map.addSource("flightlines-source", {
@@ -187,18 +261,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         data: data as any,
       });
 
-      // Fill Layer (ultra-subtle click target when real raster overlays exist)
       map.addLayer({
         id: "flightlines-fill",
         type: "fill",
         source: "flightlines-source",
         paint: {
           "fill-color": getFillColor(bandModeRef.current),
-          "fill-opacity": hasRealOverlays ? 0.04 : opacityRef.current * 0.45,
+          "fill-opacity": hasOverlayMeta ? 0.04 : opacityRef.current * 0.45,
         },
       });
 
-      // Outline Layer
       map.addLayer({
         id: "flightlines-line",
         type: "line",
@@ -210,7 +282,6 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         },
       });
 
-      // Labels
       map.addLayer({
         id: "flightlines-label",
         type: "symbol",
@@ -229,7 +300,6 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         },
       });
 
-      // Pointer cursor on hover over parcels
       map.on("mouseenter", "flightlines-fill", () => {
         map.getCanvas().style.cursor = "pointer";
       });
@@ -239,12 +309,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     } else {
       const src = map.getSource("flightlines-source") as maplibregl.GeoJSONSource;
       src.setData(data as any);
-      if (map.getLayer("flightlines-fill")) {
-        map.setPaintProperty("flightlines-fill", "fill-opacity", hasRealOverlays ? 0.04 : opacityRef.current * 0.45);
-      }
     }
 
-    ensureRasterOverlays(map, data);
+    void syncRasterOverlays(map, data, bandModeRef.current);
   };
 
   // Initialize MapLibre GL
@@ -254,7 +321,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: DARK_STYLE,
-      center: [78.60, 20.75], // Vidarbha default center
+      center: [78.60, 20.75],
       zoom: 12.2,
       maxZoom: 18,
       minZoom: 4,
@@ -264,38 +331,58 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
+    map.on("error", (ev: any) => {
+      const sourceId: string | undefined = ev?.sourceId;
+      if (sourceId && sourceId.startsWith("flightline-img-")) {
+        const flId = sourceId.slice("flightline-img-".length);
+        overlayStatusRef.current.set(`${flId}:${bandModeRef.current}`, "missing");
+        const layerId = `flightline-raster-${flId}`;
+        if (map.getLayer(layerId)) {
+          map.setLayoutProperty(layerId, "visibility", "none");
+        }
+        if (map.getLayer("flightlines-fill")) {
+          map.setPaintProperty("flightlines-fill", "fill-opacity", opacityRef.current * 0.45);
+        }
+        return;
+      }
+      console.warn("MapLibre error:", ev?.error || ev);
+    });
+
     map.on("load", () => {
+      styleReadyRef.current = true;
       ensureBoundaryLayers(map);
+
+      // Apply pending basemap if toggled before initial load completed
+      const baseSrc = map.getSource("carto-dark") as maplibregl.RasterTileSource | undefined;
+      if (baseSrc && (baseSrc as any).setTiles && basemapModeRef.current === "satellite") {
+        (baseSrc as any).setTiles(SATELLITE_TILES);
+      }
+
       if (manifestRef.current) {
         ensureCorridorLayers(map, manifestRef.current);
       }
     });
 
-    // Handle Clicks on Corridor or Map
+    // Click handler using exact rotated polygon containment; ignores empty-map clicks
     map.on("click", (e) => {
       const lat = e.lngLat.lat;
       const lon = e.lngLat.lng;
       const curManifest = manifestRef.current;
+      if (!curManifest) return;
 
-      // Check if user clicked inside a flightline polygon
-      if (curManifest) {
-        for (const fl of curManifest.features) {
-          const [minLon, minLat, maxLon, maxLat] = fl.properties.bbox;
-          if (lon >= minLon && lon <= maxLon && lat >= minLat && lat <= maxLat) {
-            onSelectFlightlineRef.current(fl.id);
-            onSelectPixelRef.current(lat, lon, fl.id);
-            return;
-          }
+      for (const fl of curManifest.features) {
+        const ring = getFeatureRing(fl);
+        if (pointInRing(lon, lat, ring)) {
+          onSelectPixelRef.current(lat, lon, fl.id);
+          return;
         }
       }
-
-      // Default to clicking currently active corridor
-      onSelectPixelRef.current(lat, lon, selectedFlightlineIdRef.current);
     });
 
     mapRef.current = map;
 
     return () => {
+      styleReadyRef.current = false;
       map.remove();
       mapRef.current = null;
     };
@@ -304,16 +391,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
   // Update corridor data whenever manifest arrives or updates
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !manifest) return;
-
-    if (map.isStyleLoaded()) {
-      ensureCorridorLayers(map, manifest);
-    } else {
-      map.once("load", () => ensureCorridorLayers(map, manifest));
-    }
+    if (!map || !manifest || !styleReadyRef.current) return;
+    ensureCorridorLayers(map, manifest);
   }, [manifest]);
 
-  // Smooth camera flyTo when selectedFlightlineId changes or Center Corridor clicked
+  // Smooth camera flyTo when manifest first loads, selectedFlightlineId changes, or Center Corridor clicked
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !manifest) return;
@@ -328,50 +410,53 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         essential: true,
       });
     }
-  }, [selectedFlightlineId, centerTrigger]);
+  }, [selectedFlightlineId, centerTrigger, manifest]);
 
   // Update Basemap Tiles (Carto Dark <-> ESRI Satellite)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map || !styleReadyRef.current) return;
 
-    const source = map.getSource("carto-dark") as maplibregl.RasterTileSource;
-    if (source) {
-      const newTiles = basemapMode === "satellite" ? SATELLITE_TILES : CARTO_DARK_TILES;
-      if ((source as any).setTiles) {
-        (source as any).setTiles(newTiles);
-      }
+    const source = map.getSource("carto-dark") as maplibregl.RasterTileSource | undefined;
+    if (source && (source as any).setTiles) {
+      (source as any).setTiles(basemapMode === "satellite" ? SATELLITE_TILES : CARTO_DARK_TILES);
     }
   }, [basemapMode]);
 
-  // Update Fill Color, Raster Overlay Mode, and Opacity based on Band Mode
+  // Update Band Mode image overlays & fill color ONLY when bandMode or manifest changes
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map || !styleReadyRef.current) return;
 
-    const hasRealOverlays = Boolean(manifest?.features.some((fl) => Boolean(fl.properties.overlays)));
     if (map.getLayer("flightlines-fill")) {
       map.setPaintProperty("flightlines-fill", "fill-color", getFillColor(bandMode));
-      map.setPaintProperty("flightlines-fill", "fill-opacity", hasRealOverlays ? 0.04 : opacity * 0.45);
     }
+    if (manifest) {
+      void syncRasterOverlays(map, manifest, bandMode);
+    }
+  }, [bandMode, manifest]);
 
+  // Update Opacity ONLY without triggering ImageSource reload
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+
+    let anyVisible = false;
     if (manifest) {
       for (const fl of manifest.features) {
-        if (!fl.properties.overlays) continue;
-        const src = map.getSource(`flightline-img-${fl.id}`) as maplibregl.ImageSource | undefined;
-        if (src) {
-          src.updateImage({
-            url: getOverlayImageUrl(fl.id, bandMode),
-            coordinates: getImageQuad(fl),
-          });
-        }
         const layerId = `flightline-raster-${fl.id}`;
         if (map.getLayer(layerId)) {
           map.setPaintProperty(layerId, "raster-opacity", opacity);
+          if (map.getLayoutProperty(layerId, "visibility") !== "none") {
+            anyVisible = true;
+          }
         }
       }
     }
-  }, [bandMode, opacity, manifest]);
+    if (map.getLayer("flightlines-fill")) {
+      map.setPaintProperty("flightlines-fill", "fill-opacity", anyVisible ? 0.04 : opacity * 0.45);
+    }
+  }, [opacity, manifest]);
 
   // Update Reticle Marker for Selected Pixel
   useEffect(() => {
@@ -379,7 +464,10 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     if (!map) return;
 
     if (!selectedCoord) {
-      if (markerRef.current) markerRef.current.remove();
+      if (markerRef.current) {
+        markerRef.current.remove();
+        markerRef.current = null;
+      }
       return;
     }
 
@@ -408,13 +496,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
 function getFillColor(mode: BandRenderingMode): string {
   switch (mode) {
     case "rgb":
-      return "#38bdf8"; // Natural blue/cyan
+      return "#38bdf8";
     case "cir":
-      return "#f43f5e"; // Infrared red/crimson
+      return "#f43f5e";
     case "ndre":
-      return "#10b981"; // Emerald nitrogen
+      return "#10b981";
     case "ndti":
-      return "#f59e0b"; // Residue amber
+      return "#f59e0b";
     default:
       return "#00d2ff";
   }

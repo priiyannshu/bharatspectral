@@ -11,9 +11,16 @@ import unittest
 import numpy as np
 from PIL import Image
 
+from src.data_ingestion.download_datasets import (
+    EarthdataSession,
+    download_file_resumable,
+)
 from src.data_ingestion.preprocess_cubes import (
     UINT16_NODATA,
     UINT16_SCALE,
+    find_best_valid_crop,
+    mask_atmospheric_bands,
+    open_envi_memmap,
     parse_envi_header,
     pixel_to_latlon,
     preprocess_envi_zone,
@@ -21,7 +28,13 @@ from src.data_ingestion.preprocess_cubes import (
 )
 from src.data_ingestion.prepare_r2_tiles import (
     build_manifest_geojson,
+    extract_scene_endmembers_vca,
     stage_zone_for_r2,
+)
+from src.data_ingestion.upload_r2 import (
+    R2S3Client,
+    collect_staged_files,
+    upload_staging_to_r2,
 )
 from src.gis_spectroscopy.continuum_removal import compute_continuum_diagnostics
 
@@ -145,6 +158,170 @@ wavelength = {{{wl_str}}}
             res_clean.diagnostics.cellulose_depth_2100nm,
             places=3,
         )
+
+    def test_envi_header_comments_bbl_units_and_all_nodata_error(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rows, cols, bands = 20, 20, 6
+            wls_um = [0.45, 0.55, 0.68, 1.40, 2.10, 2.20]
+            hdr_path = os.path.join(tmpdir, "um_test.hdr")
+            bin_path = os.path.join(tmpdir, "um_test.bin")
+            hdr_text = f"""ENVI
+samples = {cols} ; inline comment
+lines = {rows}
+bands = {bands}
+data type = 4
+interleave = bip
+byte order = 0
+data ignore value = -9999.0
+wavelength units = Micrometers
+wavelength = {{ {", ".join(str(x) for x in wls_um)} }} ; trailing comment
+bbl = {{ 1, 0, 1, 1, 1, 1 }}
+map info = {{ UTM , 1.0 , 1.0 , 653507.0 , 1856235.0 , 5.0 , -5.0 , 44 , North , units=Meters , rotation = -15.0 }}
+"""
+            with open(hdr_path, "w", encoding="utf-8") as f:
+                f.write(hdr_text)
+
+            parsed = parse_envi_header(hdr_path)
+            self.assertEqual(parsed["wavelengths"], [450.0, 550.0, 680.0, 1400.0, 2100.0, 2200.0])
+            self.assertEqual(parsed["map_info"]["rotation_deg"], -15.0)
+            self.assertEqual(parsed["map_info"]["datum"], "WGS-84")
+            # Band 1 (bbl=0) and Band 3 (1400nm AAM) must both be masked
+            valid_b = mask_atmospheric_bands(parsed["wavelengths"], bbl=parsed["bbl"])
+            self.assertEqual(valid_b, [0, 2, 4, 5])
+
+            # All-nodata cube must fail loudly
+            np.full((rows, cols, bands), -9999.0, dtype="<f4").tofile(bin_path)
+            mm = open_envi_memmap(bin_path, parsed)
+            with self.assertRaises(ValueError):
+                find_best_valid_crop(mm, parsed, crop_rows=10, crop_cols=10)
+
+    def test_valid_center_selection_and_ccw_manifest(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rows, cols, bands = 20, 20, 10
+            wls = np.linspace(450.0, 2250.0, bands)
+            cube = np.full((rows, cols, bands), 0.25, dtype="<f4")
+            # Force exact midpoint (10, 10) to be nodata
+            cube[9:12, 9:12, :] = -9999.0
+            hdr_path = os.path.join(tmpdir, "hole.hdr")
+            bin_path = os.path.join(tmpdir, "hole.bin")
+            cube.tofile(bin_path)
+            with open(hdr_path, "w", encoding="utf-8") as f:
+                f.write(
+                    f"""ENVI
+samples = {cols}
+lines = {rows}
+bands = {bands}
+data type = 4
+interleave = bip
+byte order = 0
+data ignore value = -9999.0
+map info = {{UTM, 1.0, 1.0, 287000.0, 2497000.0, 5.0, 5.0, 43, North, WGS-84}}
+wavelength = {{{", ".join(str(round(x, 2)) for x in wls.tolist())}}}
+"""
+                )
+            proc_dir = os.path.join(tmpdir, "proc")
+            meta = preprocess_envi_zone(hdr_path, bin_path, proc_dir, crop_rows=20, crop_cols=20)
+            # Midpoint pixel (10, 10) lat/lon would be nodata; chosen center must differ
+            mid_lat, mid_lon = pixel_to_latlon(10.5, 10.5, meta["map_info"])
+            self.assertNotEqual(meta["center"], [round(mid_lon, 6), round(mid_lat, 6)])
+
+            meta["id"] = "hole_zone"
+            meta["name"] = "Hole Zone"
+            meta["sensor"] = "AVIRIS-NG India"
+            meta["platform"] = "Airborne"
+            meta["agro_zone"] = "Test"
+            meta["primary_diagnostic"] = "Test"
+            meta["file"] = "flightlines/hole_zone.bip.u16"
+            meta["meta_file"] = "flightlines/hole_zone.meta.json"
+            meta["overlays"] = {}
+            manifest = build_manifest_geojson([meta], os.path.join(tmpdir, "manifest.geojson"))
+            ring = manifest["features"][0]["geometry"]["coordinates"][0]
+            area2 = sum(ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1] for i in range(len(ring) - 1))
+            self.assertGreater(area2, 0.0)
+
+    def test_earthdata_session_strips_auth_on_s3_redirect_and_sha_guard(self):
+        import requests
+        from unittest.mock import MagicMock
+
+        sess = EarthdataSession(token="secret-token")
+        # Redirect to Earthdata host keeps Bearer
+        req_ed = requests.Request("GET", "https://urs.earthdata.nasa.gov/oauth/authorize").prepare()
+        resp_mock = MagicMock()
+        resp_mock.request = requests.Request("GET", "https://data.ornldaac.earthdata.nasa.gov/file.bin").prepare()
+        sess.rebuild_auth(req_ed, resp_mock)
+        self.assertEqual(req_ed.headers.get("Authorization"), "Bearer secret-token")
+
+        # Redirect to S3 signed URL must strip Authorization
+        req_s3 = requests.Request("GET", "https://ornl-cumulus-prod.s3.us-west-2.amazonaws.com/file.bin?X-Amz-Signature=abc").prepare()
+        req_s3.headers["Authorization"] = "Bearer secret-token"
+        sess.rebuild_auth(req_s3, resp_mock)
+        self.assertNotIn("Authorization", req_s3.headers)
+
+        # Pre-replace SHA-256 failure removes .part and never creates dest_path
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dest = os.path.join(tmpdir, "bad.bin")
+            mock_sess = MagicMock()
+            mock_resp = MagicMock()
+            mock_resp.status_code = 200
+            mock_resp.headers = {"Content-Length": "5"}
+            mock_resp.iter_content.return_value = [b"hello"]
+            mock_resp.__enter__.return_value = mock_resp
+            mock_resp.__exit__.return_value = False
+            mock_sess.get.return_value = mock_resp
+
+            with self.assertRaises(ValueError):
+                download_file_resumable(mock_sess, "https://example.com/bad.bin", dest, expected_sha256="0" * 64, max_attempts=1)
+            self.assertFalse(os.path.exists(dest))
+            self.assertFalse(os.path.exists(dest + ".part"))
+
+    def test_r2_uploader_collect_sigv4_and_dry_run(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.makedirs(os.path.join(tmpdir, "metadata"), exist_ok=True)
+            os.makedirs(os.path.join(tmpdir, "flightlines"), exist_ok=True)
+            manifest = os.path.join(tmpdir, "metadata", "flightlines_manifest.geojson")
+            cube = os.path.join(tmpdir, "flightlines", "zone.bip.u16")
+            with open(manifest, "w", encoding="utf-8") as f:
+                f.write("{}")
+            with open(cube, "wb") as f:
+                f.write(b"\x00" * 16)
+
+            collected = collect_staged_files(tmpdir)
+            self.assertEqual([k for _, k in collected], ["metadata/flightlines_manifest.geojson", "flightlines/zone.bip.u16"])
+
+            res = upload_staging_to_r2(staging_dir=tmpdir, dry_run=True)
+            self.assertTrue(res["dry_run"])
+            self.assertEqual(res["total_files"], 2)
+
+            client = R2S3Client("acc123", "ak123", "sk123")
+            url, hdrs = client._sign_headers("PUT", "/bharatspectral-cubes/metadata/test.json", {"partNumber": "1"}, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+            self.assertIn("https://acc123.r2.cloudflarestorage.com/bharatspectral-cubes/metadata/test.json?partNumber=1", url)
+            self.assertIn("AWS4-HMAC-SHA256 Credential=ak123/", hdrs["Authorization"])
+
+    def test_vca_filters_saturated_swir_outliers(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rows, cols, bands = 20, 20, 20
+            wls = np.linspace(450.0, 2250.0, bands)
+            cube = np.zeros((rows, cols, bands), dtype="<u2")
+            veg = np.round((0.05 + 0.35 / (1.0 + np.exp(-(wls - 720.0) / 15.0))) * UINT16_SCALE).astype("<u2")
+            cube[:, :, :] = veg
+            # Inject 1% saturated SWIR glint/thermal outlier pixels (max == 1.0)
+            cube[0, 0, -5:] = UINT16_SCALE
+            cube[0, 1, -5:] = UINT16_SCALE
+            bip_path = os.path.join(tmpdir, "cube.bip.u16")
+            cube.tofile(bip_path)
+            meta = {
+                "rows": rows,
+                "cols": cols,
+                "total_bands": bands,
+                "wavelengths": wls.tolist(),
+                "valid_band_indices": list(range(bands)),
+                "scale_factor": UINT16_SCALE,
+                "nodata_uint16": UINT16_NODATA,
+            }
+            ems = extract_scene_endmembers_vca(bip_path, meta, n_endmembers=3)
+            self.assertEqual(len(ems), 3)
+            for em in ems:
+                self.assertLess(max(em["reflectance"]), 0.85)
 
 
 if __name__ == "__main__":

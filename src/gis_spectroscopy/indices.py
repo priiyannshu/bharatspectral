@@ -16,7 +16,20 @@ from dataclasses import dataclass, asdict
 from typing import Dict, Any, Sequence, Optional, Union, Callable, Tuple, List
 import numpy as np
 
-from src.gis_spectroscopy.wavelength_utils import get_reflectance_at, is_band_masked
+from src.gis_spectroscopy.wavelength_utils import (
+    DEFAULT_AAM_WINDOWS,
+    get_reflectance_at,
+    get_reflectances_at,
+    is_band_masked,
+)
+
+_NEEDED_INDEX_WAVELENGTHS = (
+    531.0, 570.0, 670.0, 681.0, 708.0, 720.0, 753.0, 790.0,
+    800.0, 900.0, 970.0, 1660.0, 2000.0, 2100.0, 2200.0, 2330.0,
+)
+_DARK_PIXEL_DENOM_FLOOR = 5e-3
+_WBI_DENOM_FLOOR = 5e-3
+_MTCI_DENOM_FLOOR = 5e-3
 
 
 @dataclass
@@ -112,9 +125,12 @@ def compute_ndre(r_map: Dict[float, Union[float, np.ndarray]]) -> Union[float, n
     r720 = r_map[720.0]
     denom = r790 + r720
     if np.isscalar(denom):
-        return (r790 - r720) / denom if denom != 0 else 0.0
-    safe_denom = np.where(denom == 0, 1e-6, denom)
-    return np.where(denom == 0, 0.0, (r790 - r720) / safe_denom)
+        if abs(denom) <= _DARK_PIXEL_DENOM_FLOOR:
+            return 0.0
+        return float(np.clip((r790 - r720) / denom, -1.0, 1.0))
+    valid = np.abs(denom) > _DARK_PIXEL_DENOM_FLOOR
+    safe_denom = np.where(valid, denom, 1.0)
+    return np.where(valid, np.clip((r790 - r720) / safe_denom, -1.0, 1.0), 0.0)
 
 
 @register_index(
@@ -128,9 +144,12 @@ def compute_pri(r_map: Dict[float, Union[float, np.ndarray]]) -> Union[float, np
     r570 = r_map[570.0]
     denom = r531 + r570
     if np.isscalar(denom):
-        return (r531 - r570) / denom if denom != 0 else 0.0
-    safe_denom = np.where(denom == 0, 1e-6, denom)
-    return np.where(denom == 0, 0.0, (r531 - r570) / safe_denom)
+        if abs(denom) <= _DARK_PIXEL_DENOM_FLOOR:
+            return 0.0
+        return float(np.clip((r531 - r570) / denom, -1.0, 1.0))
+    valid = np.abs(denom) > _DARK_PIXEL_DENOM_FLOOR
+    safe_denom = np.where(valid, denom, 1.0)
+    return np.where(valid, np.clip((r531 - r570) / safe_denom, -1.0, 1.0), 0.0)
 
 
 @register_index(
@@ -143,9 +162,12 @@ def compute_wbi(r_map: Dict[float, Union[float, np.ndarray]]) -> Union[float, np
     r900 = r_map[900.0]
     r970 = r_map[970.0]
     if np.isscalar(r970):
-        return r900 / r970 if r970 > 0.001 else 1.0
-    safe_denom = np.where(r970 > 0.001, r970, 1e-6)
-    return np.where(r970 > 0.001, r900 / safe_denom, 1.0)
+        if r970 <= _WBI_DENOM_FLOOR:
+            return 1.0
+        return float(np.clip(r900 / r970, 0.0, 3.0))
+    valid = r970 > _WBI_DENOM_FLOOR
+    safe_denom = np.where(valid, r970, 1.0)
+    return np.where(valid, np.clip(r900 / safe_denom, 0.0, 3.0), 1.0)
 
 
 @register_index(
@@ -159,9 +181,12 @@ def compute_ndti(r_map: Dict[float, Union[float, np.ndarray]]) -> Union[float, n
     r2330 = r_map[2330.0]
     denom = r1660 + r2330
     if np.isscalar(denom):
-        return (r1660 - r2330) / denom if denom != 0 else 0.0
-    safe_denom = np.where(denom == 0, 1e-6, denom)
-    return np.where(denom == 0, 0.0, (r1660 - r2330) / safe_denom)
+        if abs(denom) <= _DARK_PIXEL_DENOM_FLOOR:
+            return 0.0
+        return float(np.clip((r1660 - r2330) / denom, -1.0, 1.0))
+    valid = np.abs(denom) > _DARK_PIXEL_DENOM_FLOOR
+    safe_denom = np.where(valid, denom, 1.0)
+    return np.where(valid, np.clip((r1660 - r2330) / safe_denom, -1.0, 1.0), 0.0)
 
 
 @register_index(
@@ -176,10 +201,11 @@ def compute_mtci(r_map: Dict[float, Union[float, np.ndarray]]) -> Union[float, n
     r753 = r_map[753.0]
     denom = r708 - r681
     if np.isscalar(denom):
-        val = (r753 - r708) / denom if abs(denom) > 0.001 else 1.0
+        val = (r753 - r708) / denom if abs(denom) > _MTCI_DENOM_FLOOR else 1.0
         return float(np.clip(val, -5.0, 10.0))
-    safe_denom = np.where(np.abs(denom) > 0.001, denom, 1e-6)
-    val = np.where(np.abs(denom) > 0.001, (r753 - r708) / safe_denom, 1.0)
+    valid = np.abs(denom) > _MTCI_DENOM_FLOOR
+    safe_denom = np.where(valid, denom, 1.0)
+    val = np.where(valid, (r753 - r708) / safe_denom, 1.0)
     return np.clip(val, -5.0, 10.0)
 
 
@@ -194,9 +220,12 @@ def compute_ndvi(r_map: Dict[float, Union[float, np.ndarray]]) -> Union[float, n
     r670 = r_map[670.0]
     denom = r800 + r670
     if np.isscalar(denom):
-        return (r800 - r670) / denom if denom != 0 else 0.0
-    safe_denom = np.where(denom == 0, 1e-6, denom)
-    return np.where(denom == 0, 0.0, (r800 - r670) / safe_denom)
+        if abs(denom) <= _DARK_PIXEL_DENOM_FLOOR:
+            return 0.0
+        return float(np.clip((r800 - r670) / denom, -1.0, 1.0))
+    valid = np.abs(denom) > _DARK_PIXEL_DENOM_FLOOR
+    safe_denom = np.where(valid, denom, 1.0)
+    return np.where(valid, np.clip((r800 - r670) / safe_denom, -1.0, 1.0), 0.0)
 
 
 @register_index(
@@ -216,7 +245,8 @@ def compute_narrowband_indices(
     wavelengths: Sequence[float],
     reflectance: np.ndarray,
     round_decimals: int = 3,
-    masked_windows: Optional[Sequence[Tuple[float, float]]] = None
+    masked_windows: Optional[Sequence[Tuple[float, float]]] = None,
+    masked_flags: Optional[Dict[str, bool]] = None,
 ) -> NarrowbandIndices:
     """
     Computes all standard narrowband indices for a single 1D reflectance spectrum.
@@ -227,9 +257,8 @@ def compute_narrowband_indices(
     if r_arr.ndim != 1:
         raise ValueError("compute_narrowband_indices expects a 1D reflectance vector.")
 
-    # Target wavelengths needed across all indices
-    needed_wls = [531.0, 570.0, 670.0, 681.0, 708.0, 720.0, 753.0, 790.0, 800.0, 900.0, 970.0, 1660.0, 2000.0, 2100.0, 2200.0, 2330.0]
-    r_map = {wl: get_reflectance_at(wavelengths, r_arr, wl) for wl in needed_wls}
+    vals = get_reflectances_at(wavelengths, r_arr, _NEEDED_INDEX_WAVELENGTHS)
+    r_map = {wl: float(vals[i]) for i, wl in enumerate(_NEEDED_INDEX_WAVELENGTHS)}
 
     ndre = float(compute_ndre(r_map))
     pri = float(compute_pri(r_map))
@@ -239,12 +268,12 @@ def compute_narrowband_indices(
     ndvi = float(compute_ndvi(r_map))
     cai = float(compute_cai(r_map))
 
-    from src.gis_spectroscopy.wavelength_utils import DEFAULT_AAM_WINDOWS
-    mw = masked_windows if masked_windows is not None else DEFAULT_AAM_WINDOWS
-    masked_flags = {
-        name: idx_def.is_masked(mw)
-        for name, idx_def in INDEX_REGISTRY.items()
-    }
+    if masked_flags is None:
+        mw = masked_windows if masked_windows is not None else DEFAULT_AAM_WINDOWS
+        masked_flags = {
+            name: idx_def.is_masked(mw)
+            for name, idx_def in INDEX_REGISTRY.items()
+        }
 
     return NarrowbandIndices(
         ndre=round(ndre, round_decimals),

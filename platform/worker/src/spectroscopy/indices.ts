@@ -50,6 +50,14 @@ export function getReflectanceAt(wavelengths: number[], reflectance: number[], t
   return y0 + t * (y1 - y0);
 }
 
+const DARK_PIXEL_DENOM_FLOOR = 5e-3;
+const WBI_DENOM_FLOOR = 5e-3;
+const MTCI_DENOM_FLOOR = 5e-3;
+
+function clamp(val: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, val));
+}
+
 /**
  * Computes all 5 narrowband hyperspectral indices.
  */
@@ -71,28 +79,28 @@ export function computeNarrowbandIndices(
 
   // 1. NDRE = (R790 - R720) / (R790 + R720)
   const ndreDenom = r790 + r720;
-  const ndre = ndreDenom !== 0 ? (r790 - r720) / ndreDenom : 0.0;
+  const ndre = Math.abs(ndreDenom) > DARK_PIXEL_DENOM_FLOOR ? clamp((r790 - r720) / ndreDenom, -1.0, 1.0) : 0.0;
 
   // 2. PRI = (R531 - R570) / (R531 + R570)
   const priDenom = r531 + r570;
-  const pri = priDenom !== 0 ? (r531 - r570) / priDenom : 0.0;
+  const pri = Math.abs(priDenom) > DARK_PIXEL_DENOM_FLOOR ? clamp((r531 - r570) / priDenom, -1.0, 1.0) : 0.0;
 
-  // 3. WBI = R900 / R970
-  const wbi = r970 > 0.001 ? r900 / r970 : 1.0;
+  // 3. WBI = R900 / R970 (bounded against dark-pixel denominator spikes)
+  const wbi = r970 > WBI_DENOM_FLOOR ? clamp(r900 / r970, 0.0, 3.0) : 1.0;
 
   // 4. NDTI = (R1660 - R2330) / (R1660 + R2330)
   const ndtiDenom = r1660 + r2330;
-  const ndti = ndtiDenom !== 0 ? (r1660 - r2330) / ndtiDenom : 0.0;
+  const ndti = Math.abs(ndtiDenom) > DARK_PIXEL_DENOM_FLOOR ? clamp((r1660 - r2330) / ndtiDenom, -1.0, 1.0) : 0.0;
 
   // 5. MTCI = (R753 - R708) / (R708 - R681)
   const mtciDenom = r708 - r681;
-  const mtci = Math.abs(mtciDenom) > 0.001 ? (r753 - r708) / mtciDenom : 1.0;
+  const mtci = Math.abs(mtciDenom) > MTCI_DENOM_FLOOR ? clamp((r753 - r708) / mtciDenom, -5.0, 10.0) : 1.0;
 
   return {
     ndre: Math.round(ndre * 1000) / 1000,
     pri: Math.round(pri * 1000) / 1000,
     wbi: Math.round(wbi * 1000) / 1000,
     ndti: Math.round(ndti * 1000) / 1000,
-    mtci: Math.round(Math.min(10.0, Math.max(-5.0, mtci)) * 100) / 100,
+    mtci: Math.round(mtci * 100) / 100,
   };
 }

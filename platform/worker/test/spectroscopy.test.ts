@@ -362,4 +362,158 @@ describe("Cloudflare Worker API Routes", () => {
     expect(ovRes.status).toBe(200);
     expect(ovRes.headers.get("Content-Type")).toBe("image/png");
   });
+
+  it("Exact Active-Set FCLS handles ill-conditioned endmembers (kappa > 6000) & photometric shade", () => {
+    // Construct ill-conditioned endmember matrix (collinear pair separated by subtle 2% SWIR diff)
+    const bands = 80;
+    const base = Array.from({ length: bands }, (_, i) => 0.1 + 0.4 / (1 + Math.exp(-(i - 25) / 4)));
+    const closeTwin = base.map((v, i) => (i > 55 ? v * 0.96 : v * 0.99));
+    const shade = new Array(bands).fill(0.01);
+    const mixed = base.map((v, i) => 0.65 * v + 0.35 * closeTwin[i]);
+
+    const res = solveFCLS(mixed, { base, closeTwin, shade });
+    expect(res.abundances.base).toBeCloseTo(0.65, 2);
+    expect(res.abundances.closeTwin).toBeCloseTo(0.35, 2);
+    expect(res.abundances.shade).toBeCloseTo(0.0, 2);
+    expect(res.rmse).toBeLessThan(0.001);
+
+    // Shadowed canopy (30% brightness) must map to shade, NOT standing water
+    const green = Array.from({ length: 425 }, (_, i) => {
+      const wl = 380 + i * 5;
+      return wl < 700 ? 0.05 : 0.50;
+    });
+    const water = Array.from({ length: 425 }, (_, i) => {
+      const wl = 380 + i * 5;
+      return wl < 700 ? 0.05 : 0.01;
+    });
+    const shadowedGreen = green.map((v) => v * 0.30);
+    const ab = computeSubpixelAbundances(shadowedGreen, {
+      green_healthy_canopy: green,
+      standing_water: water,
+    });
+    expect(ab.shade_fraction).toBeGreaterThan(0.5);
+    expect(ab.healthy_crop_fraction).toBeGreaterThan(0.8);
+    expect(ab.standing_water_fraction).toBeLessThan(0.05);
+  });
+
+  it("Continuum removal clamps hull endpoints and clips chlorophyll_auc strictly to [650, 700] nm", () => {
+    const wls = [500, 600, 640, 660, 680, 690, 710, 750, 850];
+    const r = [0.2, 0.4, 0.5, 0.0, 0.0, 0.0, 0.5, 0.5, 0.3];
+    const res = computeContinuumRemoval(wls, r);
+    // Clamped endpoints at 500 and 850 must not exceed reflectance bounds erroneously
+    expect(res.hull_reflectance[0]).toBeGreaterThanOrEqual(r[0]);
+    expect(res.hull_reflectance[wls.length - 1]).toBeGreaterThanOrEqual(r[wls.length - 1]);
+    // Strictly integrated over [650, 700] -> width 50 nm -> AUC <= 50
+    expect(res.diagnostics.chlorophyll_auc).toBeGreaterThan(0);
+    expect(res.diagnostics.chlorophyll_auc).toBeLessThanOrEqual(50.0);
+  });
+
+  it("Validates bad query params, malformed copilot payloads, overlay methods/ETag, and ctx.waitUntil", async () => {
+    // 1. Invalid lat/lon returns 400 (never 500)
+    const badLat = await worker.fetch(new Request("http://localhost/api/spectrum?flightline_id=vidarbha_wardha_cotton&lat=abc&lon=78.6"), {}, mockCtx);
+    expect(badLat.status).toBe(400);
+
+    const halfCoord = await worker.fetch(new Request("http://localhost/api/spectrum?flightline_id=vidarbha_wardha_cotton&lat=20.75"), {}, mockCtx);
+    expect(halfCoord.status).toBe(400);
+
+    // 2. Copilot invalid JSON & invalid schema return 400
+    const badJson = await worker.fetch(
+      new Request("http://localhost/api/copilot/chat", { method: "POST", body: "{not-json" }),
+      {},
+      mockCtx
+    );
+    expect(badJson.status).toBe(400);
+
+    const badRole = await worker.fetch(
+      new Request("http://localhost/api/copilot/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: "hacker", telemetry: {} }),
+      }),
+      {},
+      mockCtx
+    );
+    expect(badRole.status).toBe(400);
+
+    // 3. ctx.waitUntil is called on fallback SSE stream
+    let waitUntilCalls = 0;
+    const trackedCtx = { waitUntil: (_p: Promise<any>) => { waitUntilCalls++; } } as any;
+    const validRes = await worker.fetch(
+      new Request("http://localhost/api/copilot/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role: "farmer",
+          telemetry: {
+            sensor: { name: "AVIRIS-NG India", total_bands: 425, ground_sampling_distance_m: 4.8 },
+            coordinates: { agro_ecological_zone: "Deccan", latitude: 20.75, longitude: 78.6 },
+            narrowband_indices: { ndre: 0.3, pri: -0.02, wbi: 0.9, ndti: 0.1, mtci: 1.5 },
+            continuum_diagnostics: {
+              chlorophyll_depth_680nm: 0.3,
+              chlorophyll_auc: 12.0,
+              red_edge_inflection_nm: 720,
+              red_edge_shift_nm: 0,
+              cellulose_depth_2100nm: 0.05,
+              clay_hydroxyl_depth_2200nm: 0.1,
+              water_depth_970nm: 0.1,
+            },
+            subpixel_abundances: {
+              healthy_crop_fraction: 0.7,
+              stressed_crop_fraction: 0.1,
+              exposed_soil_fraction: 0.2,
+              dry_residue_fraction: 0,
+              standing_water_fraction: 0,
+              reconstruction_rmse: 0.01,
+            },
+            sam_classification: { top_match: "Canopy", spectral_angle_rad: 0.05, confidence_pct: 96, candidates: [] },
+          },
+        }),
+      }),
+      {},
+      trackedCtx
+    );
+    expect(validRes.status).toBe(200);
+    expect(waitUntilCalls).toBe(1);
+    await validRes.text();
+
+    // 4. Overlay method restriction, path safety, ETag 304, HEAD, and R2 streaming + VCA endmembers
+    const ovPost = await worker.fetch(new Request("http://localhost/api/overlay/real_zone/rgb.png", { method: "POST" }), {}, mockCtx);
+    expect(ovPost.status).toBe(405);
+
+    const ovTraversal = await worker.fetch(new Request("http://localhost/api/overlay/bad%2F..%2Fsecret/rgb.png"), {}, mockCtx);
+    expect(ovTraversal.status).toBe(400);
+
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const mockBucket = {
+      async get(key: string) {
+        if (key === "overlays/real_zone/rgb.png") {
+          return {
+            httpEtag: '"v1-etag"',
+            size: pngBytes.byteLength,
+            body: new ReadableStream({
+              start(controller) {
+                controller.enqueue(pngBytes);
+                controller.close();
+              },
+            }),
+          };
+        }
+        return null;
+      },
+    };
+    const ovHead = await worker.fetch(
+      new Request("http://localhost/api/overlay/real_zone/rgb.png", { method: "HEAD" }),
+      { CUBES_BUCKET: mockBucket as any },
+      mockCtx
+    );
+    expect(ovHead.status).toBe(200);
+    expect(ovHead.headers.get("ETag")).toBe('"v1-etag"');
+
+    const ov304 = await worker.fetch(
+      new Request("http://localhost/api/overlay/real_zone/rgb.png", { headers: { "If-None-Match": '"v1-etag"' } }),
+      { CUBES_BUCKET: mockBucket as any },
+      mockCtx
+    );
+    expect(ov304.status).toBe(304);
+  });
 });

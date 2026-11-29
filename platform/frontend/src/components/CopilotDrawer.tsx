@@ -20,6 +20,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({ isOpen, onClose, t
   const [streamedText, setStreamedText] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeModel, setActiveModel] = useState<string>("Cloudflare Workers AI");
   const streamCancelRef = useRef<(() => void) | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -50,6 +51,9 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({ isOpen, onClose, t
         console.error("Copilot stream error:", err);
         setErrorMsg("Failed to stream advisory from edge isolate. Using deterministic physical telemetry.");
         setIsStreaming(false);
+      },
+      (modelHdr) => {
+        setActiveModel(modelHdr);
       }
     ).then((cancelFn) => {
       streamCancelRef.current = cancelFn;
@@ -94,7 +98,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({ isOpen, onClose, t
           <div>
             <h2 className="font-bold text-sm text-white tracking-wide">REMOTE SENSING SPECIALIST DRAWER</h2>
             <p className="text-[10px] text-slate-400 font-mono">
-              Cloudflare Workers AI • Llama 3.1 8B • Physically Grounded
+              {activeModel} • Physically Grounded
             </p>
           </div>
         </div>
@@ -176,7 +180,9 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({ isOpen, onClose, t
           ) : (
             <div className="text-slate-500 italic flex items-center space-x-2 font-mono text-[11px]">
               <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#00d2ff]" />
-              <span>Synthesizing zero-hallucination physical diagnosis from 425 spectral bands...</span>
+              <span>
+                Synthesizing zero-hallucination physical diagnosis from {telemetry.sensor.total_bands} spectral bands...
+              </span>
             </div>
           )}
           {isStreaming && (

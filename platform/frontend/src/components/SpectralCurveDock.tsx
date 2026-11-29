@@ -2,7 +2,7 @@
  * SpectralCurveDock.tsx - Floating Spectral Visualizer & Hull Inspector
  */
 
-import React, { useRef, useEffect, useState } from "react";
+import React, { useRef, useEffect, useState, useCallback } from "react";
 import { Activity } from "lucide-react";
 import { SpectralCurvePayload } from "../types/spectroscopy";
 import { renderSpectralChart, DIAGNOSTIC_PINS } from "../lib/chart_utils";
@@ -18,24 +18,26 @@ export const SpectralCurveDock: React.FC<SpectralCurveDockProps> = ({
   sensorName,
   totalBands,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [showConvexHull, setShowConvexHull] = useState(true);
   const [showContinuumRemoved, setShowContinuumRemoved] = useState(false);
   const [showReferenceCurves, setShowReferenceCurves] = useState(false);
   const [hoverWavelength, setHoverWavelength] = useState<number | null>(null);
 
-  useEffect(() => {
+  const drawChart = useCallback(() => {
     if (!canvasRef.current || !curveData) return;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Handle high DPI displays
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     renderSpectralChart(
       ctx,
@@ -56,15 +58,29 @@ export const SpectralCurveDock: React.FC<SpectralCurveDockProps> = ({
     );
   }, [curveData, showConvexHull, showContinuumRemoved, showReferenceCurves, hoverWavelength]);
 
+  useEffect(() => {
+    drawChart();
+  }, [drawChart]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      drawChart();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [drawChart]);
+
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!canvasRef.current || !curveData) return;
+    if (!canvasRef.current || !curveData || curveData.wavelengths.length === 0) return;
     const rect = canvasRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const paddingLeft = 52;
     const paddingRight = 30;
     const plotW = rect.width - paddingLeft - paddingRight;
 
-    if (x >= paddingLeft && x <= paddingLeft + plotW) {
+    if (plotW > 0 && x >= paddingLeft && x <= paddingLeft + plotW) {
       const minWl = curveData.wavelengths[0];
       const maxWl = curveData.wavelengths[curveData.wavelengths.length - 1];
       const wl = minWl + ((x - paddingLeft) / plotW) * (maxWl - minWl);
@@ -82,10 +98,15 @@ export const SpectralCurveDock: React.FC<SpectralCurveDockProps> = ({
     return (
       <div className="w-full glass-panel rounded-xl p-4 text-center text-slate-400 text-xs">
         <Activity className="w-5 h-5 mx-auto mb-2 text-[#00d2ff] animate-pulse" />
-        Click any parcel in a flightline corridor to load continuous 425-band spectrum.
+        Click any parcel in a flightline corridor to load continuous hyperspectral reflectance.
       </div>
     );
   }
+
+  const minWlLabel = curveData.wavelengths.length > 0 ? Math.round(curveData.wavelengths[0]) : 380;
+  const maxWlLabel =
+    curveData.wavelengths.length > 0 ? Math.round(curveData.wavelengths[curveData.wavelengths.length - 1]) : 2510;
+  const bandCount = totalBands || curveData.wavelengths.length;
 
   return (
     <div className="w-full glass-panel rounded-xl p-4 space-y-3">
@@ -95,10 +116,10 @@ export const SpectralCurveDock: React.FC<SpectralCurveDockProps> = ({
           <Activity className="w-4 h-4 text-[#00d2ff]" />
           <div>
             <h2 className="font-bold text-white tracking-wide">
-              CONTINUOUS REFLECTANCE SPECTRUM (380–2510 nm)
+              CONTINUOUS REFLECTANCE SPECTRUM ({minWlLabel}–{maxWlLabel} nm)
             </h2>
             <p className="text-[10px] text-slate-400 font-mono">
-              {sensorName || "AVIRIS-NG India"} • {totalBands || curveData.wavelengths.length} Calibrated Bands
+              {sensorName || "Hyperspectral Sensor"} • {bandCount} Calibrated Bands
             </p>
           </div>
         </div>
@@ -137,8 +158,8 @@ export const SpectralCurveDock: React.FC<SpectralCurveDockProps> = ({
         </div>
       </div>
 
-      {/* 425-Band Interactive Canvas */}
-      <div className="relative w-full h-48 bg-[#0a0d13] rounded-lg border border-[#1b2432] overflow-hidden">
+      {/* Interactive Spectral Canvas */}
+      <div ref={containerRef} className="relative w-full h-48 bg-[#0a0d13] rounded-lg border border-[#1b2432] overflow-hidden">
         <canvas
           ref={canvasRef}
           onMouseMove={handleMouseMove}

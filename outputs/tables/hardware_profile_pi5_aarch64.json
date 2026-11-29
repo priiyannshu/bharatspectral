@@ -1,0 +1,32 @@
+{
+  "tag": "pi5_aarch64",
+  "machine": "aarch64",
+  "train_bench_small": {
+    "preset": "small",
+    "device": "cpu",
+    "accelerator": "aarch64 CPU (4 cores)",
+    "total_params": 1858326,
+    "batch_size": 4,
+    "patch_size": 9,
+    "samples_per_sec": 19.39,
+    "ms_per_step": 206.33
+  },
+  "train_bench_nano": {
+    "preset": "nano",
+    "device": "cpu",
+    "accelerator": "aarch64 CPU (4 cores)",
+    "total_params": 165056,
+    "batch_size": 8,
+    "patch_size": 9,
+    "samples_per_sec": 111.15,
+    "ms_per_step": 71.98
+  },
+  "onnx_edge_bench": {
+    "onnx_path": "outputs/checkpoints/bench_tmp/edge_student_bench.onnx",
+    "onnx_size_mb": 0.1286,
+    "under_15mb": true,
+    "single_pixel_latency_ms": 0.0835,
+    "batch_1024_tile_ms": 2.373,
+    "throughput_pixels_per_sec": 431479.3
+  }
+}

@@ -9,7 +9,10 @@
     "lib": ["ESNext"],
     "isolatedModules": true,
     "esModuleInterop": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "paths": {
+      "@seed-fallback": ["./src/storage/seed_fallback.ts"]
+    }
   },
   "include": ["src/**/*"]
 }

@@ -20,6 +20,8 @@ import numpy as np
 from src.gis_spectroscopy.wavelength_utils import (
     DEFAULT_AAM_WINDOWS,
     get_reflectance_at,
+    get_reflectances_at,
+    get_valid_band_mask,
     is_band_masked,
 )
 
@@ -90,30 +92,31 @@ def compute_upper_convex_hull_1d(
                 return np.maximum(r, 0.0), np.ones_like(r)
 
     # Monotone chain upper hull over clean (unmasked) wavelengths
+    wls_list = wls.tolist()
+    r_list = r.tolist()
     hull_indices: List[int] = []
 
-    for idx in clean_indices:
-        i = int(idx)
-        x = wls[i]
-        y = r[i]
+    for idx in clean_indices.tolist():
+        x = wls_list[idx]
+        y = r_list[idx]
         while len(hull_indices) >= 2:
             p1_idx = hull_indices[-2]
             p2_idx = hull_indices[-1]
-            x1, y1 = wls[p1_idx], r[p1_idx]
-            x2, y2 = wls[p2_idx], r[p2_idx]
+            x1, y1 = wls_list[p1_idx], r_list[p1_idx]
+            x2, y2 = wls_list[p2_idx], r_list[p2_idx]
 
             # Cross product (p2 - p1) x (p - p1)
             # A non-negative cross product indicates an inward concavity from above
             cross = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)
-            if cross >= 0:
+            if cross >= 0.0:
                 hull_indices.pop()
             else:
                 break
-        hull_indices.append(i)
+        hull_indices.append(idx)
 
     # Build continuous baseline by linear interpolation between upper hull vertices
-    hull_wls = wls[hull_indices]
-    hull_vals = r[hull_indices]
+    hull_wls = [wls_list[i] for i in hull_indices]
+    hull_vals = [r_list[i] for i in hull_indices]
     baseline = np.interp(wls, hull_wls, hull_vals)
     if valid_mask is None:
         baseline = np.maximum(baseline, r)
@@ -121,9 +124,9 @@ def compute_upper_convex_hull_1d(
         mask_arr = np.asarray(valid_mask, dtype=bool) & np.isfinite(r)
         baseline = np.where(mask_arr, np.maximum(baseline, r), baseline)
 
-    # Continuum removed ratio: R' = R / Rc
-    safe_baseline = np.where(baseline > 1e-4, baseline, 1.0)
-    cr = np.where(baseline > 1e-4, r / safe_baseline, 1.0)
+    # Continuum removed ratio: R' = R / Rc (guard sub-0.5% dark-water sensor noise floor)
+    safe_baseline = np.where(baseline > 5e-3, baseline, 1.0)
+    cr = np.where(baseline > 5e-3, r / safe_baseline, 1.0)
     cr = np.clip(cr, 0.0, 1.0)
 
     return baseline, cr
@@ -156,37 +159,149 @@ def compute_local_feature_depth(
         r_right = get_reflectance_at(wls, r, right_window[1])
         w_right = right_window[1]
     else:
+        w_left_cands = wls[left_mask]
+        w_right_cands = wls[right_mask]
         if is_1d:
             left_sub_idx = int(np.argmax(r[left_mask]))
-            w_left = float(wls[left_mask][left_sub_idx])
+            w_left = float(w_left_cands[left_sub_idx])
             r_left = float(r[left_mask][left_sub_idx])
 
             right_sub_idx = int(np.argmax(r[right_mask]))
-            w_right = float(wls[right_mask][right_sub_idx])
+            w_right = float(w_right_cands[right_sub_idx])
             r_right = float(r[right_mask][right_sub_idx])
         else:
-            r_left = np.max(r[..., left_mask], axis=-1)
-            w_left = float(np.mean(wls[left_mask]))
-            r_right = np.max(r[..., right_mask], axis=-1)
-            w_right = float(np.mean(wls[right_mask]))
+            r_left_sub = r[..., left_mask]
+            left_sub_idx = np.argmax(r_left_sub, axis=-1)
+            w_left = w_left_cands[left_sub_idx]
+            r_left = np.take_along_axis(r_left_sub, left_sub_idx[..., None], axis=-1)[..., 0]
 
-    if w_right <= w_left:
-        return 0.0 if is_1d else np.zeros(r.shape[:-1], dtype=np.float64)
-
-    slope = (r_right - r_left) / (w_right - w_left)
-    baseline_at_center = r_left + slope * (center_nm - w_left)
-    r_center = get_reflectance_at(wls, r, center_nm)
+            r_right_sub = r[..., right_mask]
+            right_sub_idx = np.argmax(r_right_sub, axis=-1)
+            w_right = w_right_cands[right_sub_idx]
+            r_right = np.take_along_axis(r_right_sub, right_sub_idx[..., None], axis=-1)[..., 0]
 
     if is_1d:
+        if w_right <= w_left:
+            return 0.0
+        slope = (r_right - r_left) / (w_right - w_left)
+        baseline_at_center = r_left + slope * (center_nm - w_left)
+        r_center = get_reflectance_at(wls, r, center_nm)
         if baseline_at_center <= 1e-4:
             return 0.0
         cr_center = np.clip(r_center / baseline_at_center, 0.0, 1.0)
         return float(max(0.0, 1.0 - cr_center))
-    else:
-        safe_base = np.where(baseline_at_center > 1e-4, baseline_at_center, 1.0)
-        cr_center = np.clip(r_center / safe_base, 0.0, 1.0)
-        depth = np.where(baseline_at_center > 1e-4, 1.0 - cr_center, 0.0)
-        return np.maximum(0.0, depth)
+
+    dw = w_right - w_left
+    valid_span = dw > 1e-9
+    safe_dw = np.where(valid_span, dw, 1.0)
+    slope = np.where(valid_span, (r_right - r_left) / safe_dw, 0.0)
+    baseline_at_center = r_left + slope * (center_nm - w_left)
+    r_center = get_reflectance_at(wls, r, center_nm)
+
+    valid_base = valid_span & (baseline_at_center > 1e-4)
+    safe_base = np.where(valid_base, baseline_at_center, 1.0)
+    cr_center = np.clip(r_center / safe_base, 0.0, 1.0)
+    depth = np.where(valid_base, 1.0 - cr_center, 0.0)
+    return np.maximum(0.0, depth)
+
+
+_DIAG_TARGET_WLS = (680.0, 970.0, 2100.0, 2200.0)
+
+
+def compute_chlorophyll_auc(
+    wls: np.ndarray,
+    cr: np.ndarray,
+    low_nm: float = 650.0,
+    high_nm: float = 700.0,
+) -> float:
+    """
+    Computes Chlorophyll-a continuum absorption Area Under Curve strictly bounded
+    to [low_nm, high_nm] via composite trapezoidal integration with interpolated endpoints.
+    """
+    n = len(wls)
+    if n < 2 or wls[-1] <= low_nm or wls[0] >= high_nm:
+        return 0.0
+
+    depths = np.clip(1.0 - cr, 0.0, 1.0)
+    interior = (wls > low_nm) & (wls < high_nm)
+    w_pts: List[float] = []
+    d_pts: List[float] = []
+
+    if wls[0] <= low_nm:
+        w_pts.append(low_nm)
+        d_pts.append(float(np.interp(low_nm, wls, depths)))
+
+    w_pts.extend(wls[interior].tolist())
+    d_pts.extend(depths[interior].tolist())
+
+    if wls[-1] >= high_nm:
+        w_pts.append(high_nm)
+        d_pts.append(float(np.interp(high_nm, wls, depths)))
+
+    if len(w_pts) < 2:
+        return 0.0
+
+    auc = 0.0
+    for k in range(len(w_pts) - 1):
+        auc += 0.5 * (d_pts[k] + d_pts[k + 1]) * (w_pts[k + 1] - w_pts[k])
+    return float(auc)
+
+
+def compute_red_edge_inflection(
+    wls: np.ndarray,
+    r: np.ndarray,
+    clean_mask: Optional[np.ndarray] = None,
+) -> Tuple[float, float]:
+    """
+    Locates Red-Edge Inflection Point (lambda_re) as the first-derivative peak in [700, 745] nm.
+    Applies a 3-point binomial filter [0.25, 0.5, 0.25] for dense <= 15 nm hyperspectral grids
+    to suppress narrowband sensor noise spikes without shifting symmetric sigmoid peaks.
+    """
+    n = len(wls)
+    if n < 3:
+        return 720.0, 0.0
+
+    mask_arr = clean_mask if clean_mask is not None else np.isfinite(r)
+    re_region_wls = wls[(wls >= 690.0) & (wls <= 755.0)]
+    r_eval = r
+    if re_region_wls.size >= 5:
+        median_step = float(np.median(np.diff(re_region_wls)))
+        if median_step <= 15.0:
+            r_smooth = r.copy()
+            smooth_idx = np.where((wls >= 685.0) & (wls <= 760.0))[0]
+            for idx in smooth_idx.tolist():
+                if (
+                    2 <= idx <= n - 3
+                    and mask_arr[idx - 2]
+                    and mask_arr[idx - 1]
+                    and mask_arr[idx]
+                    and mask_arr[idx + 1]
+                    and mask_arr[idx + 2]
+                ):
+                    r_smooth[idx] = (
+                        r[idx - 2] + 2.0 * r[idx - 1] + 3.0 * r[idx] + 2.0 * r[idx + 1] + r[idx + 2]
+                    ) / 9.0
+                elif 0 < idx < n - 1 and mask_arr[idx - 1] and mask_arr[idx] and mask_arr[idx + 1]:
+                    r_smooth[idx] = 0.25 * r[idx - 1] + 0.5 * r[idx] + 0.25 * r[idx + 1]
+            r_eval = r_smooth
+
+    re_indices = np.where((wls >= 700.0) & (wls <= 745.0))[0]
+    max_slope = -1e9
+    re_inflection = 718.0
+
+    for idx in re_indices.tolist():
+        if 0 < idx < n - 1 and mask_arr[idx - 1] and mask_arr[idx] and mask_arr[idx + 1]:
+            dw = wls[idx + 1] - wls[idx - 1]
+            if dw > 1e-7:
+                slope = (r_eval[idx + 1] - r_eval[idx - 1]) / dw
+                if slope > max_slope:
+                    max_slope = float(slope)
+                    re_inflection = float(wls[idx])
+
+    if max_slope <= 0.0:
+        re_inflection = 720.0
+
+    return re_inflection, re_inflection - 720.0
 
 
 def compute_continuum_diagnostics(
@@ -196,6 +311,8 @@ def compute_continuum_diagnostics(
     continuum_removed: Optional[np.ndarray] = None,
     mode: str = "hull",
     masked_windows: Sequence[Tuple[float, float]] = DEFAULT_AAM_WINDOWS,
+    valid_band_mask: Optional[np.ndarray] = None,
+    raw_reflectance: Optional[np.ndarray] = None,
 ) -> ContinuumRemovalResult:
     """
     Evaluates continuum removal and calculates diagnostic parameters.
@@ -204,13 +321,13 @@ def compute_continuum_diagnostics(
     - 'local': Targeted local shoulder baselines for precision diagnostic features.
     """
     wls = np.asarray(wavelengths, dtype=np.float64)
-    raw_r = np.asarray(reflectance, dtype=np.float64)
-    r = np.clip(np.nan_to_num(raw_r, nan=0.0, posinf=1.0, neginf=0.0), 0.0, 1.0)
-    n = len(wls)
+    raw_r = np.asarray(raw_reflectance if raw_reflectance is not None else reflectance, dtype=np.float64)
+    r = np.clip(np.nan_to_num(np.asarray(reflectance, dtype=np.float64), nan=0.0, posinf=1.0, neginf=0.0), 0.0, 1.0)
+
+    aam_mask = valid_band_mask if valid_band_mask is not None else get_valid_band_mask(wls, masked_windows)
+    clean_mask = aam_mask & np.isfinite(raw_r) & (raw_r >= 0.0) & (raw_r <= 1.0)
 
     if hull_reflectance is None or continuum_removed is None:
-        clean_mask = np.array([not is_band_masked(float(w), masked_windows) for w in wls], dtype=bool)
-        clean_mask &= np.isfinite(raw_r) & (raw_r >= 0.0) & (raw_r <= 1.0)
         hull, cr = compute_upper_convex_hull_1d(wls, r, valid_mask=clean_mask)
     else:
         hull = np.asarray(hull_reflectance, dtype=np.float64)
@@ -223,45 +340,19 @@ def compute_continuum_diagnostics(
         clay_depth = compute_local_feature_depth(wls, r, (2120.0, 2180.0), 2200.0, (2230.0, 2280.0))
     else:
         # Full-spectrum convex hull mode
-        def cr_at(target_nm: float) -> float:
-            r_val = float(get_reflectance_at(wls, r, target_nm))
-            h_val = float(get_reflectance_at(wls, hull, target_nm))
-            return min(1.0, max(0.0, r_val / h_val)) if h_val > 1e-4 else 1.0
+        r_vals = get_reflectances_at(wls, r, _DIAG_TARGET_WLS)
+        h_vals = get_reflectances_at(wls, hull, _DIAG_TARGET_WLS)
+        cr_vals = np.where(h_vals > 5e-3, np.clip(r_vals / np.where(h_vals > 5e-3, h_vals, 1.0), 0.0, 1.0), 1.0)
+        chl_depth = max(0.0, 1.0 - float(cr_vals[0]))
+        water_depth = max(0.0, 1.0 - float(cr_vals[1]))
+        cellulose_depth = max(0.0, 1.0 - float(cr_vals[2]))
+        clay_depth = max(0.0, 1.0 - float(cr_vals[3]))
 
-        chl_depth = max(0.0, 1.0 - cr_at(680.0))
-        water_depth = max(0.0, 1.0 - cr_at(970.0))
-        cellulose_depth = max(0.0, 1.0 - cr_at(2100.0))
-        clay_depth = max(0.0, 1.0 - cr_at(2200.0))
+    # Chlorophyll AUC strictly bounded to [650, 700] nm
+    chl_auc = compute_chlorophyll_auc(wls, cr, 650.0, 700.0)
 
-    # Chlorophyll AUC between 650 nm and 700 nm via composite trapezoidal rule
-    chl_auc = 0.0
-    for i in range(n - 1):
-        w1, w2 = wls[i], wls[i + 1]
-        if w2 >= 650.0 and w1 <= 700.0:
-            d1 = max(0.0, 1.0 - cr[i])
-            d2 = max(0.0, 1.0 - cr[i + 1])
-            dw = w2 - w1
-            chl_auc += 0.5 * (d1 + d2) * dw
-
-    # Red-Edge Inflection Point lambda_re (First derivative peak in 700-745 nm)
-    re_mask = (wls >= 700.0) & (wls <= 745.0)
-    re_indices = np.where(re_mask)[0]
-
-    max_slope = -1e9
-    re_inflection = 718.0
-
-    if len(re_indices) >= 2:
-        for idx in re_indices:
-            if 0 < idx < n - 1:
-                slope = (r[idx + 1] - r[idx - 1]) / (wls[idx + 1] - wls[idx - 1])
-                if slope > max_slope:
-                    max_slope = slope
-                    re_inflection = wls[idx]
-
-    if max_slope <= 0:
-        re_inflection = 720.0
-
-    red_edge_shift = re_inflection - 720.0
+    # Red-Edge Inflection Point lambda_re (smoothed first-derivative peak in 700-745 nm)
+    re_inflection, red_edge_shift = compute_red_edge_inflection(wls, r, clean_mask=clean_mask)
 
     diagnostics = ContinuumDiagnostics(
         chlorophyll_depth_680nm=round(float(chl_depth), 3),
@@ -283,7 +374,8 @@ def compute_continuum_diagnostics(
 def compute_cube_continuum_diagnostics(
     wavelengths: Sequence[float],
     cube: np.ndarray,
-    mode: str = "hull"
+    mode: str = "hull",
+    masked_windows: Sequence[Tuple[float, float]] = DEFAULT_AAM_WINDOWS,
 ) -> Dict[str, np.ndarray]:
     """
     Computation of continuum removal diagnostics across a 3D spatial cube (H, W, B).
@@ -303,6 +395,7 @@ def compute_cube_continuum_diagnostics(
 
     H, W, B = cube_arr.shape
     wls = np.asarray(wavelengths, dtype=np.float64)
+    valid_band_mask = get_valid_band_mask(wls, masked_windows)
 
     # Allocate output rasters
     chl_depth_map = np.zeros((H, W), dtype=np.float32)
@@ -313,11 +406,18 @@ def compute_cube_continuum_diagnostics(
     clay_depth_map = np.zeros((H, W), dtype=np.float32)
     water_depth_map = np.zeros((H, W), dtype=np.float32)
 
-    # Process pixel-by-pixel
+    # Process pixel-by-pixel with cached AAM mask
     for i in range(H):
         for j in range(W):
             pixel_spectrum = cube_arr[i, j, :]
-            diag = compute_continuum_diagnostics(wls, pixel_spectrum, mode=mode).diagnostics
+            diag = compute_continuum_diagnostics(
+                wls,
+                pixel_spectrum,
+                mode=mode,
+                masked_windows=masked_windows,
+                valid_band_mask=valid_band_mask,
+                raw_reflectance=pixel_spectrum,
+            ).diagnostics
             chl_depth_map[i, j] = diag.chlorophyll_depth_680nm
             chl_auc_map[i, j] = diag.chlorophyll_auc
             re_inflection_map[i, j] = diag.red_edge_inflection_nm

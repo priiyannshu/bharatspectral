@@ -5,29 +5,45 @@
  * 1. Production Real Data: Reads compact `<id>.meta.json` + O(1) HTTP Range slices
  *    from `<id>.bip.u16` (uint16 BIP binary cubes) stored in Cloudflare R2.
  *    Keeps Worker isolate memory under a few MB even for gigabyte flightlines.
- * 2. Local / Seed Fallback: Falls back to legacy JSON flightline cubes when
- *    real R2 binary artifacts are not configured.
+ * 2. Local / Seed Fallback (when bundled for tests/dev): Falls back to seed JSON cubes
+ *    when real R2 binary artifacts are not configured.
  */
 
 import { WorkerEnv } from "../types";
+import { getSeedEndmembers, getSeedFlightlineCube, getSeedManifest } from "@seed-fallback";
 
-// Static fallback seed data imports for zero-dependency local dev / unit tests
-import manifestData from "../../../data_seed/flightlines_manifest.json";
-import endmembersData from "../../../data_seed/endmembers_india.json";
-import vidarbhaData from "../../../data_seed/flightlines/vidarbha_wardha_cotton.json";
-import punjabData from "../../../data_seed/flightlines/punjab_ludhiana_residue.json";
-import anandData from "../../../data_seed/flightlines/gujarat_anand_canopy.json";
-import godavariData from "../../../data_seed/flightlines/godavari_delta_wetland.json";
+const CACHE_TTL_MS = 60_000;
+const LOCAL_CACHE_SCOPE = {};
+const scopedCaches = new WeakMap<object, Map<string, { value: any; expiresAt: number; etag?: string }>>();
 
-const STATIC_FLIGHTLINES: Record<string, any> = {
-  vidarbha_wardha_cotton: vidarbhaData,
-  punjab_ludhiana_residue: punjabData,
-  gujarat_anand_canopy: anandData,
-  godavari_delta_wetland: godavariData,
-};
+function getScopeCache(env?: WorkerEnv): Map<string, { value: any; expiresAt: number; etag?: string }> {
+  const scopeKey: object = (env?.CUBES_BUCKET as unknown as object) || LOCAL_CACHE_SCOPE;
+  let m = scopedCaches.get(scopeKey);
+  if (!m) {
+    m = new Map();
+    scopedCaches.set(scopeKey, m);
+  }
+  return m;
+}
 
-// In-memory cache for lightweight metadata & manifests (never stores large .bip cubes)
-const cache = new Map<string, any>();
+function getCached<T>(env: WorkerEnv | undefined, key: string): T | undefined {
+  const m = getScopeCache(env);
+  const entry = m.get(key);
+  if (!entry) return undefined;
+  if (Date.now() > entry.expiresAt) {
+    m.delete(key);
+    return undefined;
+  }
+  return entry.value as T;
+}
+
+function setCached<T>(env: WorkerEnv | undefined, key: string, value: T, etag?: string): void {
+  getScopeCache(env).set(key, {
+    value,
+    expiresAt: Date.now() + CACHE_TTL_MS,
+    etag,
+  });
+}
 
 export interface BinaryCubeMeta {
   id: string;
@@ -39,6 +55,7 @@ export interface BinaryCubeMeta {
   total_bands: number;
   gsd_m: number;
   wavelengths: number[];
+  valid_band_indices?: number[];
   bbox: [number, number, number, number];
   center: [number, number];
   agro_zone: string;
@@ -69,10 +86,17 @@ export interface ResolvedPixelResult {
   flightline_id: string;
   flightline_name: string;
   wavelengths: number[];
+  valid_band_indices?: number[];
   reflectance: number[];
+  raw_reflectance?: number[];
   lat: number;
   lon: number;
   isNodata?: boolean;
+}
+
+export interface NormalizedEndmembersPayload {
+  wavelengths?: number[];
+  endmembers: Record<string, { label: string; category?: string; reflectance: number[] }>;
 }
 
 /**
@@ -137,7 +161,7 @@ export function latlonToUtm(
 }
 
 /**
- * Maps (lat, lon) to local (row, col) inside a cropped ENVI/UTM binary cube.
+ * Maps (lat, lon) to local (row, col) inside a cropped ENVI (UTM or Geographic Lat/Lon) binary cube.
  */
 export function latlonToCropPixel(
   meta: BinaryCubeMeta,
@@ -145,20 +169,42 @@ export function latlonToCropPixel(
   lon: number
 ): { row: number; col: number; inBounds: boolean } {
   const mi = meta.map_info;
-  if (mi && mi.projection?.toUpperCase() === "UTM" && mi.utm_zone) {
-    const northern = !String(mi.hemisphere || "N").toUpperCase().startsWith("S");
-    const { easting, northing } = latlonToUtm(lat, lon, mi.utm_zone, northern);
+  if (
+    mi &&
+    Number.isFinite(mi.easting) &&
+    Number.isFinite(mi.northing) &&
+    Number.isFinite(mi.pixel_size_x) &&
+    Number.isFinite(mi.pixel_size_y) &&
+    Math.abs(mi.pixel_size_x) > 0 &&
+    Math.abs(mi.pixel_size_y) > 0
+  ) {
+    let xCoord: number;
+    let yCoord: number;
+
+    if (mi.projection?.toUpperCase() === "UTM" && mi.utm_zone) {
+      const northern = !String(mi.hemisphere || "N").toUpperCase().startsWith("S");
+      const utm = latlonToUtm(lat, lon, mi.utm_zone, northern);
+      xCoord = utm.easting;
+      yCoord = utm.northing;
+    } else {
+      // Geographic Lat/Lon: easting = lon, northing = lat
+      xCoord = lon;
+      yCoord = lat;
+    }
+
+    const pxX = Math.abs(mi.pixel_size_x);
+    const pxY = Math.abs(mi.pixel_size_y);
     const theta = ((mi.rotation_deg || 0.0) * Math.PI) / 180.0;
     const cosT = Math.cos(theta);
     const sinT = Math.sin(theta);
 
-    const de = easting - mi.easting;
-    const dn = northing - mi.northing;
-    const dx = (de * cosT + dn * sinT) / mi.pixel_size_x;
-    const dy = (de * sinT - dn * cosT) / mi.pixel_size_y;
+    const de = xCoord - mi.easting;
+    const dn = yCoord - mi.northing;
+    const dx = (de * cosT + dn * sinT) / pxX;
+    const dy = (de * sinT - dn * cosT) / pxY;
 
-    const globalCol = Math.round(dx + mi.ref_pixel_x - 1.0);
-    const globalRow = Math.round(dy + mi.ref_pixel_y - 1.0);
+    const globalCol = Math.floor(dx + mi.ref_pixel_x - 1.0);
+    const globalRow = Math.floor(dy + mi.ref_pixel_y - 1.0);
 
     const r0 = meta.crop_window ? meta.crop_window[0] : 0;
     const c0 = meta.crop_window ? meta.crop_window[2] : 0;
@@ -188,21 +234,19 @@ export function latlonToCropPixel(
 }
 
 /**
- * Loads flightlines manifest from R2 or fallback seed.
+ * Loads flightlines manifest from R2 (with TTL caching) or fallback seed.
  */
 export async function getFlightlinesManifest(env?: WorkerEnv): Promise<any> {
   const cacheKey = "manifest";
-  if (cache.has(cacheKey) && !env?.CUBES_BUCKET) {
-    return cache.get(cacheKey);
-  }
+  const cached = getCached<any>(env, cacheKey);
+  if (cached) return cached;
 
   if (env?.CUBES_BUCKET) {
     try {
       const obj = await env.CUBES_BUCKET.get("metadata/flightlines_manifest.geojson");
       if (obj) {
-        const text = await obj.text();
-        const parsed = JSON.parse(text);
-        cache.set(cacheKey, parsed);
+        const parsed = JSON.parse(await obj.text());
+        setCached(env, cacheKey, parsed, (obj as any).etag);
         return parsed;
       }
     } catch (err) {
@@ -210,26 +254,58 @@ export async function getFlightlinesManifest(env?: WorkerEnv): Promise<any> {
     }
   }
 
-  cache.set(cacheKey, manifestData);
-  return manifestData;
+  const seed = getSeedManifest();
+  if (seed) {
+    setCached(env, cacheKey, seed);
+    return seed;
+  }
+
+  return { type: "FeatureCollection", total_flightlines: 0, features: [] };
+}
+
+function normalizeEndmemberPayload(raw: any): NormalizedEndmembersPayload {
+  const endmembers: Record<string, { label: string; category?: string; reflectance: number[] }> = {};
+  const ems = raw?.endmembers;
+  if (Array.isArray(ems)) {
+    for (let i = 0; i < ems.length; i++) {
+      const item = ems[i];
+      const id = item.id || `vca_${item.endmember_index ?? i}`;
+      const label = item.label || item.top_match || id;
+      if (Array.isArray(item.reflectance)) {
+        endmembers[id] = { label, category: item.category, reflectance: item.reflectance };
+      }
+    }
+  } else if (ems && typeof ems === "object") {
+    for (const [k, v] of Object.entries<any>(ems)) {
+      if (Array.isArray(v?.reflectance)) {
+        endmembers[k] = {
+          label: v.label || k,
+          category: v.category,
+          reflectance: v.reflectance,
+        };
+      }
+    }
+  }
+  return {
+    wavelengths: Array.isArray(raw?.wavelengths) ? raw.wavelengths : undefined,
+    endmembers,
+  };
 }
 
 /**
- * Loads reference endmembers library from R2 or fallback seed.
+ * Loads reference endmembers library from R2 (with TTL caching) or fallback seed.
  */
-export async function getReferenceEndmembers(env?: WorkerEnv): Promise<any> {
-  const cacheKey = "endmembers";
-  if (cache.has(cacheKey) && !env?.CUBES_BUCKET) {
-    return cache.get(cacheKey);
-  }
+export async function getReferenceEndmembers(env?: WorkerEnv): Promise<NormalizedEndmembersPayload> {
+  const cacheKey = "endmembers:global";
+  const cached = getCached<NormalizedEndmembersPayload>(env, cacheKey);
+  if (cached) return cached;
 
   if (env?.CUBES_BUCKET) {
     try {
       const obj = await env.CUBES_BUCKET.get("metadata/endmembers_india.json");
       if (obj) {
-        const text = await obj.text();
-        const parsed = JSON.parse(text);
-        cache.set(cacheKey, parsed);
+        const parsed = normalizeEndmemberPayload(JSON.parse(await obj.text()));
+        setCached(env, cacheKey, parsed, (obj as any).etag);
         return parsed;
       }
     } catch (err) {
@@ -237,25 +313,70 @@ export async function getReferenceEndmembers(env?: WorkerEnv): Promise<any> {
     }
   }
 
-  cache.set(cacheKey, endmembersData);
-  return endmembersData;
+  const seed = getSeedEndmembers();
+  if (seed) {
+    const normalized = normalizeEndmemberPayload(seed);
+    setCached(env, cacheKey, normalized);
+    return normalized;
+  }
+
+  return { endmembers: {} };
 }
 
 /**
- * Loads lightweight binary cube metadata (`<id>.meta.json`) from R2 if present.
+ * Loads scene-specific VCA endmembers for a flightline if present in R2, falling back to global library.
+ */
+export async function getEndmembersForFlightline(
+  flightlineId: string,
+  env?: WorkerEnv
+): Promise<NormalizedEndmembersPayload> {
+  if (env?.CUBES_BUCKET) {
+    const cacheKey = `endmembers:${flightlineId}`;
+    const cached = getCached<NormalizedEndmembersPayload>(env, cacheKey);
+    if (cached) return cached;
+
+    try {
+      const vcaObj = await env.CUBES_BUCKET.get(`flightlines/${flightlineId}.vca_endmembers.json`);
+      if (vcaObj) {
+        const normalized = normalizeEndmemberPayload(JSON.parse(await vcaObj.text()));
+        if (Object.keys(normalized.endmembers).length > 0) {
+          setCached(env, cacheKey, normalized, (vcaObj as any).etag);
+          return normalized;
+        }
+      }
+    } catch (err) {
+      console.warn(`R2 VCA endmember fetch fallback for ${flightlineId}:`, err);
+    }
+  }
+  return getReferenceEndmembers(env);
+}
+
+/**
+ * Loads lightweight binary cube metadata (`<id>.meta.json`) from R2 with TTL caching.
  */
 export async function getBinaryCubeMeta(flightlineId: string, env?: WorkerEnv): Promise<BinaryCubeMeta | null> {
   const cacheKey = `meta:${flightlineId}`;
-  if (cache.has(cacheKey)) {
-    return cache.get(cacheKey);
-  }
+  const cached = getCached<BinaryCubeMeta>(env, cacheKey);
+  if (cached) return cached;
 
   if (env?.CUBES_BUCKET) {
     try {
       const obj = await env.CUBES_BUCKET.get(`flightlines/${flightlineId}.meta.json`);
       if (obj) {
         const parsed = JSON.parse(await obj.text()) as BinaryCubeMeta;
-        cache.set(cacheKey, parsed);
+        if (
+          !Number.isFinite(parsed.rows) ||
+          !Number.isFinite(parsed.cols) ||
+          !Number.isFinite(parsed.total_bands) ||
+          parsed.rows <= 0 ||
+          parsed.cols <= 0 ||
+          parsed.total_bands <= 0 ||
+          !Array.isArray(parsed.wavelengths) ||
+          parsed.wavelengths.length !== parsed.total_bands
+        ) {
+          throw new Error(`Invalid BinaryCubeMeta dimensions for ${flightlineId}`);
+        }
+        setCached(env, cacheKey, parsed, (obj as any).etag);
         return parsed;
       }
     } catch (err) {
@@ -271,17 +392,15 @@ export async function getBinaryCubeMeta(flightlineId: string, env?: WorkerEnv): 
  */
 export async function getFlightlineCube(flightlineId: string, env?: WorkerEnv): Promise<any | null> {
   const cacheKey = `cube:${flightlineId}`;
-  if (cache.has(cacheKey) && !env?.CUBES_BUCKET) {
-    return cache.get(cacheKey);
-  }
+  const cached = getCached<any>(env, cacheKey);
+  if (cached) return cached;
 
   if (env?.CUBES_BUCKET) {
     try {
       const obj = await env.CUBES_BUCKET.get(`flightlines/${flightlineId}.json`);
       if (obj) {
-        const text = await obj.text();
-        const parsed = JSON.parse(text);
-        cache.set(cacheKey, parsed);
+        const parsed = JSON.parse(await obj.text());
+        setCached(env, cacheKey, parsed, (obj as any).etag);
         return parsed;
       }
     } catch (err) {
@@ -289,10 +408,10 @@ export async function getFlightlineCube(flightlineId: string, env?: WorkerEnv): 
     }
   }
 
-  if (STATIC_FLIGHTLINES[flightlineId]) {
-    const data = STATIC_FLIGHTLINES[flightlineId];
-    cache.set(cacheKey, data);
-    return data;
+  const seed = getSeedFlightlineCube(flightlineId);
+  if (seed) {
+    setCached(env, cacheKey, seed);
+    return seed;
   }
 
   return null;
@@ -325,6 +444,7 @@ export async function resolvePixelSpectrum(
         flightline_id: meta.id,
         flightline_name: meta.name,
         wavelengths: meta.wavelengths,
+        valid_band_indices: meta.valid_band_indices,
         reflectance: [],
         lat: reqLat,
         lon: reqLon,
@@ -353,8 +473,16 @@ export async function resolvePixelSpectrum(
     const scale = meta.scale_factor || 10000.0;
     const nodataU16 = meta.nodata_uint16 ?? 65535;
 
-    const midVal = view.getUint16(Math.floor(bands / 4) * 2, true);
-    if (midVal === nodataU16) {
+    // Multi-band nodata check across clean bands
+    const checkBandPool =
+      meta.valid_band_indices && meta.valid_band_indices.length > 0
+        ? meta.valid_band_indices
+        : Array.from({ length: bands }, (_, i) => i);
+    const probeIndices = [0.1, 0.3, 0.5, 0.7, 0.9].map(
+      (f) => checkBandPool[Math.min(checkBandPool.length - 1, Math.floor(f * (checkBandPool.length - 1)))]
+    );
+    const isPixelNodata = probeIndices.some((bIdx) => view.getUint16(bIdx * 2, true) === nodataU16);
+    if (isPixelNodata) {
       return {
         sensor: meta.sensor,
         platform: meta.platform,
@@ -364,6 +492,7 @@ export async function resolvePixelSpectrum(
         flightline_id: meta.id,
         flightline_name: meta.name,
         wavelengths: meta.wavelengths,
+        valid_band_indices: meta.valid_band_indices,
         reflectance: [],
         lat: reqLat,
         lon: reqLon,
@@ -372,9 +501,17 @@ export async function resolvePixelSpectrum(
     }
 
     const reflectance = new Array<number>(bands);
+    const rawReflectance = new Array<number>(bands);
     for (let b = 0; b < bands; b++) {
       const raw = view.getUint16(b * 2, true);
-      reflectance[b] = raw === nodataU16 ? 0.0 : Math.round((raw / scale) * 10000) / 10000;
+      if (raw === nodataU16) {
+        rawReflectance[b] = NaN;
+        reflectance[b] = 0.0;
+      } else {
+        const val = Math.round((raw / scale) * 10000) / 10000;
+        rawReflectance[b] = val;
+        reflectance[b] = val;
+      }
     }
 
     return {
@@ -386,7 +523,9 @@ export async function resolvePixelSpectrum(
       flightline_id: meta.id,
       flightline_name: meta.name,
       wavelengths: meta.wavelengths,
+      valid_band_indices: meta.valid_band_indices,
       reflectance,
+      raw_reflectance: rawReflectance,
       lat: reqLat,
       lon: reqLon,
       isNodata: false,
@@ -416,6 +555,7 @@ export async function resolvePixelSpectrum(
     flightline_name: cube.name,
     wavelengths: cube.wavelengths,
     reflectance: pixel.reflectance,
+    raw_reflectance: pixel.reflectance,
     lat: pixel.lat,
     lon: pixel.lon,
     isNodata: false,
@@ -423,18 +563,29 @@ export async function resolvePixelSpectrum(
 }
 
 /**
- * Fetches a pre-rendered PNG overlay (rgb, cir, ndre, ndti) from R2.
+ * Fetches an R2 overlay object for streaming directly to the client.
+ */
+export async function getOverlayObject(
+  flightlineId: string,
+  mode: string,
+  env?: WorkerEnv
+): Promise<R2ObjectBody | null> {
+  if (!env?.CUBES_BUCKET) return null;
+  const allowed = new Set(["rgb", "cir", "ndre", "ndti"]);
+  if (!allowed.has(mode)) return null;
+
+  return await env.CUBES_BUCKET.get(`overlays/${flightlineId}/${mode}.png`);
+}
+
+/**
+ * Fetches a pre-rendered PNG overlay (rgb, cir, ndre, ndti) as ArrayBuffer from R2.
  */
 export async function getOverlayPng(
   flightlineId: string,
   mode: string,
   env?: WorkerEnv
 ): Promise<ArrayBuffer | null> {
-  if (!env?.CUBES_BUCKET) return null;
-  const allowed = new Set(["rgb", "cir", "ndre", "ndti"]);
-  if (!allowed.has(mode)) return null;
-
-  const obj = await env.CUBES_BUCKET.get(`overlays/${flightlineId}/${mode}.png`);
+  const obj = await getOverlayObject(flightlineId, mode, env);
   if (!obj) return null;
   return await obj.arrayBuffer();
 }

@@ -12,10 +12,18 @@ export function getOverlayImageUrl(flightlineId: string, mode: string): string {
   return `${API_BASE}/api/overlay/${encodeURIComponent(flightlineId)}/${encodeURIComponent(mode)}.png`;
 }
 
-export async function fetchFlightlines(): Promise<FlightlinesManifest> {
-  const res = await fetch(`${API_BASE}/api/flightlines`);
+export class ApiHttpError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function fetchFlightlines(signal?: AbortSignal): Promise<FlightlinesManifest> {
+  const res = await fetch(`${API_BASE}/api/flightlines`, { signal });
   if (!res.ok) {
-    throw new Error(`Failed to fetch flightlines manifest: ${res.statusText}`);
+    throw new ApiHttpError(`Failed to fetch flightlines manifest: ${res.statusText}`, res.status);
   }
   return await res.json();
 }
@@ -23,13 +31,14 @@ export async function fetchFlightlines(): Promise<FlightlinesManifest> {
 export async function fetchSpectrum(
   flightlineId: string,
   lat?: number,
-  lon?: number
+  lon?: number,
+  signal?: AbortSignal
 ): Promise<DiagnosticPayload> {
   let url = `${API_BASE}/api/spectrum?flightline_id=${encodeURIComponent(flightlineId)}`;
   if (lat !== undefined && lon !== undefined) {
     url += `&lat=${lat}&lon=${lon}`;
   }
-  const res = await fetch(url);
+  const res = await fetch(url, { signal });
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -38,7 +47,7 @@ export async function fetchSpectrum(
     } catch {
       // ignore non-JSON error
     }
-    throw new Error(detail || `Failed to fetch spectrum telemetry (${res.status})`);
+    throw new ApiHttpError(detail || `Failed to fetch spectrum telemetry (${res.status})`, res.status);
   }
   return await res.json();
 }
@@ -49,7 +58,8 @@ export async function streamCopilotAdvisory(
   query: string | undefined,
   onChunk: (text: string) => void,
   onDone: () => void,
-  onError: (err: any) => void
+  onError: (err: any) => void,
+  onModelInfo?: (modelName: string) => void
 ): Promise<() => void> {
   const controller = new AbortController();
 
@@ -64,6 +74,11 @@ export async function streamCopilotAdvisory(
 
       if (!res.ok || !res.body) {
         throw new Error(`Copilot streaming error: ${res.statusText}`);
+      }
+
+      const modelHdr = res.headers.get("X-Copilot-Model");
+      if (modelHdr && onModelInfo) {
+        onModelInfo(modelHdr);
       }
 
       const reader = res.body.getReader();

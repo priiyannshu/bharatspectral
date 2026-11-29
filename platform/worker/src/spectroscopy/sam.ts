@@ -36,7 +36,7 @@ export function computeSAMClassification(
   }
   const normY = Math.sqrt(normY2);
 
-  const candidates: SamCandidate[] = [];
+  const scored: Array<{ rawAngle: number; candidate: SamCandidate }> = [];
 
   for (const ref of references) {
     let dot = 0;
@@ -56,20 +56,24 @@ export function computeSAMClassification(
     let cosTheta = denom > 1e-6 ? dot / denom : 0;
     cosTheta = Math.max(-1.0, Math.min(1.0, cosTheta));
 
-    const angleRad = Math.acos(cosTheta);
+    const angleRad = denom > 1e-6 ? Math.acos(cosTheta) : Math.PI / 2;
     // Confidence is 100% at 0 rad, 0% at pi/2 rad (90 deg)
-    const confidencePct = Math.max(0.0, Math.min(100.0, (1.0 - angleRad / (Math.PI / 2)) * 100));
+    const confidencePct = denom > 1e-6 ? Math.max(0.0, Math.min(100.0, (1.0 - angleRad / (Math.PI / 2)) * 100)) : 0;
 
-    candidates.push({
-      id: ref.id,
-      label: ref.label,
-      spectral_angle_rad: Math.round(angleRad * 1000) / 1000,
-      confidence_pct: Math.round(confidencePct * 10) / 10,
+    scored.push({
+      rawAngle: angleRad,
+      candidate: {
+        id: ref.id,
+        label: ref.label,
+        spectral_angle_rad: Math.round(angleRad * 10000) / 10000,
+        confidence_pct: Math.round(confidencePct * 10) / 10,
+      },
     });
   }
 
-  // Sort candidates by smallest spectral angle (highest similarity)
-  candidates.sort((a, b) => a.spectral_angle_rad - b.spectral_angle_rad);
+  // Sort candidates by smallest unrounded spectral angle (highest similarity)
+  scored.sort((a, b) => a.rawAngle - b.rawAngle);
+  const candidates = scored.map((s) => s.candidate);
 
   const top = candidates[0];
 

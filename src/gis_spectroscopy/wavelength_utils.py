@@ -76,15 +76,35 @@ def is_band_masked(wavelength: float, windows: Sequence[Tuple[float, float]] = D
     return False
 
 
+def get_valid_band_mask(
+    wavelengths: Sequence[float],
+    windows: Sequence[Tuple[float, float]] = DEFAULT_AAM_WINDOWS,
+    bbl: Optional[Sequence[int]] = None,
+) -> np.ndarray:
+    """
+    Returns a boolean mask (True = clean/valid band) excluding atmospheric absorption windows
+    and optional ENVI Bad Bands List (bbl == 0) entries.
+    """
+    wls = np.asarray(wavelengths, dtype=np.float64)
+    mask = np.isfinite(wls)
+    for start, end in windows:
+        mask &= (wls < start) | (wls > end)
+    if bbl is not None and len(bbl) == wls.shape[0]:
+        bbl_arr = np.asarray(bbl, dtype=np.int64)
+        mask &= (bbl_arr != 0)
+    return mask
+
+
 def get_valid_band_indices(
     wavelengths: Sequence[float],
-    windows: Sequence[Tuple[float, float]] = DEFAULT_AAM_WINDOWS
+    windows: Sequence[Tuple[float, float]] = DEFAULT_AAM_WINDOWS,
+    bbl: Optional[Sequence[int]] = None,
 ) -> np.ndarray:
     """
     Returns array of 0-based indices corresponding to clean (unmasked) spectral bands.
     """
-    valid = [i for i, wl in enumerate(wavelengths) if not is_band_masked(wl, windows)]
-    return np.array(valid, dtype=int)
+    mask = get_valid_band_mask(wavelengths, windows=windows, bbl=bbl)
+    return np.where(mask)[0].astype(int)
 
 
 def clamp_reflectance(
@@ -113,6 +133,27 @@ def find_closest_band_index(wavelengths: Sequence[float], target_nm: float) -> i
     return int(np.argmin(np.abs(wls - target_nm)))
 
 
+def get_reflectances_at(
+    wavelengths: Sequence[float],
+    reflectance: np.ndarray,
+    target_nms: Sequence[float],
+) -> np.ndarray:
+    """
+    Vectorized linear interpolation at multiple target_nms along the last axis.
+    """
+    wls = np.asarray(wavelengths, dtype=np.float64)
+    r = np.asarray(reflectance, dtype=np.float64)
+    targets = np.asarray(target_nms, dtype=np.float64)
+
+    if wls.ndim != 1 or wls.size == 0:
+        raise ValueError("Wavelengths must be a non-empty 1D array.")
+
+    if r.ndim == 1 and bool(np.all(np.diff(wls) >= 0)):
+        return np.interp(targets, wls, r)
+
+    return np.stack([np.asarray(get_reflectance_at(wls, r, float(t)), dtype=np.float64) for t in targets], axis=-1)
+
+
 def get_reflectance_at(
     wavelengths: Sequence[float],
     reflectance: np.ndarray,
@@ -135,16 +176,21 @@ def get_reflectance_at(
     if target_nm >= wls[-1]:
         return float(r[..., -1]) if r.ndim == 1 else r[..., -1]
 
-    idx = find_closest_band_index(wls, target_nm)
-    if np.isclose(wls[idx], target_nm, atol=1e-3):
-        return float(r[..., idx]) if r.ndim == 1 else r[..., idx]
-
-    if wls[idx] < target_nm:
-        lower_idx = idx
-        upper_idx = min(idx + 1, len(wls) - 1)
+    if wls.size >= 2 and bool(np.all(np.diff(wls) > 0)):
+        upper_idx = int(np.searchsorted(wls, target_nm, side="left"))
+        if abs(wls[upper_idx] - target_nm) <= 1e-3:
+            return float(r[..., upper_idx]) if r.ndim == 1 else r[..., upper_idx]
+        lower_idx = max(0, upper_idx - 1)
     else:
-        lower_idx = max(0, idx - 1)
-        upper_idx = idx
+        idx = find_closest_band_index(wls, target_nm)
+        if np.isclose(wls[idx], target_nm, atol=1e-3):
+            return float(r[..., idx]) if r.ndim == 1 else r[..., idx]
+        if wls[idx] < target_nm:
+            lower_idx = idx
+            upper_idx = min(idx + 1, len(wls) - 1)
+        else:
+            lower_idx = max(0, idx - 1)
+            upper_idx = idx
 
     if lower_idx == upper_idx:
         return float(r[..., lower_idx]) if r.ndim == 1 else r[..., lower_idx]

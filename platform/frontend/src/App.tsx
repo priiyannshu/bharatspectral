@@ -2,7 +2,7 @@
  * App.tsx - Master Remote Sensing Workstation Layout
  */
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import {
   BandRenderingMode,
@@ -10,7 +10,7 @@ import {
   DiagnosticPayload,
   FlightlinesManifest,
 } from "./types/spectroscopy";
-import { fetchFlightlines, fetchSpectrum } from "./lib/api";
+import { ApiHttpError, fetchFlightlines, fetchSpectrum } from "./lib/api";
 import { MapCanvas } from "./components/MapCanvas";
 import { BasemapToggle } from "./components/BasemapToggle";
 import { FlightlineDock } from "./components/FlightlineDock";
@@ -36,9 +36,42 @@ export const App: React.FC = () => {
   const [isBottomDockExpanded, setIsBottomDockExpanded] = useState(true);
   const [centerTrigger, setCenterTrigger] = useState(0);
 
+  const spectrumAbortRef = useRef<AbortController | null>(null);
+
+  const loadSpectrum = useCallback(async (flId: string, lat?: number, lon?: number) => {
+    if (spectrumAbortRef.current) {
+      spectrumAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    spectrumAbortRef.current = controller;
+
+    setIsLoadingSpectrum(true);
+    setStatusError(null);
+    try {
+      const data = await fetchSpectrum(flId, lat, lon, controller.signal);
+      if (spectrumAbortRef.current !== controller) return;
+      setPayload(data);
+      setSelectedCoord({ lat: data.coordinates.latitude, lon: data.coordinates.longitude });
+    } catch (err: any) {
+      if (err?.name === "AbortError" || spectrumAbortRef.current !== controller) {
+        return;
+      }
+      console.error("Spectrum fetch error:", err);
+      if (err instanceof ApiHttpError && err.status === 422) {
+        setPayload(null);
+      }
+      setStatusError(err?.message || "Failed to extract pixel spectrum.");
+    } finally {
+      if (spectrumAbortRef.current === controller) {
+        setIsLoadingSpectrum(false);
+      }
+    }
+  }, []);
+
   // Load Flightlines Manifest on Mount
   useEffect(() => {
-    fetchFlightlines()
+    const controller = new AbortController();
+    fetchFlightlines(controller.signal)
       .then((m) => {
         setManifest(m);
         if (m.features.length > 0) {
@@ -50,57 +83,80 @@ export const App: React.FC = () => {
           loadSpectrum(first.id, initialCoord.lat, initialCoord.lon);
         }
       })
-      .catch((err) => console.error("Manifest load error:", err));
-  }, []);
+      .catch((err) => {
+        if (err?.name === "AbortError") return;
+        console.error("Manifest load error:", err);
+        setStatusError(err?.message || "Failed to load flightlines manifest.");
+      });
 
-  const loadSpectrum = async (flId: string, lat?: number, lon?: number) => {
-    setIsLoadingSpectrum(true);
-    setStatusError(null);
-    try {
-      const data = await fetchSpectrum(flId, lat, lon);
-      setPayload(data);
-      setSelectedCoord({ lat: data.coordinates.latitude, lon: data.coordinates.longitude });
-    } catch (err: any) {
-      console.error("Spectrum fetch error:", err);
-      setStatusError(err?.message || "Failed to extract pixel spectrum.");
-    } finally {
-      setIsLoadingSpectrum(false);
-    }
-  };
+    return () => {
+      controller.abort();
+      if (spectrumAbortRef.current) {
+        spectrumAbortRef.current.abort();
+      }
+    };
+  }, [loadSpectrum]);
 
-  const handleSelectFlightline = (id: string) => {
-    setSelectedFlightlineId(id);
-    const fl = manifest?.features.find((f) => f.id === id);
-    if (fl) {
-      const center = fl.properties.center;
-      const coord = { lat: center[1], lon: center[0] };
-      setSelectedCoord(coord);
-      loadSpectrum(id, coord.lat, coord.lon);
-    }
-  };
+  const handleSelectFlightline = useCallback(
+    (id: string) => {
+      setSelectedFlightlineId(id);
+      setPayload(null);
+      setStatusError(null);
+      const fl = manifest?.features.find((f) => f.id === id);
+      if (fl) {
+        const center = fl.properties.center;
+        const coord = { lat: center[1], lon: center[0] };
+        setSelectedCoord(coord);
+        loadSpectrum(id, coord.lat, coord.lon);
+      } else {
+        loadSpectrum(id);
+      }
+    },
+    [manifest, loadSpectrum]
+  );
 
-  const handleSelectPixel = (lat: number, lon: number, flightlineId: string) => {
-    if (flightlineId !== selectedFlightlineId) {
-      setSelectedFlightlineId(flightlineId);
-    }
-    loadSpectrum(flightlineId, lat, lon);
-  };
+  const handleSelectPixel = useCallback(
+    (lat: number, lon: number, flightlineId: string) => {
+      if (flightlineId !== selectedFlightlineId) {
+        setSelectedFlightlineId(flightlineId);
+        setPayload(null);
+      }
+      setSelectedCoord({ lat, lon });
+      loadSpectrum(flightlineId, lat, lon);
+    },
+    [selectedFlightlineId, loadSpectrum]
+  );
 
-  const handleFlyToCorridor = () => {
+  const handleFlyToCorridor = useCallback(() => {
     setCenterTrigger((c) => c + 1);
     const fl = manifest?.features.find((f) => f.id === selectedFlightlineId);
     if (fl && fl.properties.center) {
       const center = fl.properties.center;
-      loadSpectrum(selectedFlightlineId, center[1], center[0]);
+      const coord = { lat: center[1], lon: center[0] };
+      setSelectedCoord(coord);
+      loadSpectrum(selectedFlightlineId, coord.lat, coord.lon);
     }
-  };
+  }, [manifest, selectedFlightlineId, loadSpectrum]);
 
-  // Keyboard Shortcuts (1-4 for band modes, ESC for drawer)
+  // Keyboard Shortcuts (1-4 for band modes outside text inputs, ESC for drawer)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsCopilotOpen(false);
-      } else if (e.key === "1") {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const tagName = target?.tagName;
+      if (
+        tagName === "INPUT" ||
+        tagName === "TEXTAREA" ||
+        tagName === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      if (e.key === "1") {
         setBandMode("rgb");
       } else if (e.key === "2") {
         setBandMode("cir");
@@ -120,7 +176,6 @@ export const App: React.FC = () => {
       <MapCanvas
         manifest={manifest}
         selectedFlightlineId={selectedFlightlineId}
-        onSelectFlightline={handleSelectFlightline}
         selectedCoord={selectedCoord}
         onSelectPixel={handleSelectPixel}
         basemapMode={basemapMode}
@@ -183,7 +238,7 @@ export const App: React.FC = () => {
 
         {isBottomDockExpanded && (
           <div className="space-y-3 animate-in fade-in duration-200">
-            {/* 425-Band Spectral Curve Visualizer */}
+            {/* Hyperspectral Curve Visualizer */}
             <SpectralCurveDock
               curveData={payload ? payload.spectral_curve : null}
               sensorName={payload?.sensor.name}

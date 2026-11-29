@@ -1,0 +1,52 @@
+{
+  "assumptions": {
+    "epochs_full": 100,
+    "patch_footprint_bytes": 68850,
+    "sampling_density": 0.3,
+    "rented_a100_rate_usd_per_hr": 1.89,
+    "r2_rate_usd_per_gb_month": 0.015,
+    "r2_free_tier_gb": 10.0,
+    "gpu_throughput_source": "placeholder_until_airawat_run"
+  },
+  "projections": [
+    {
+      "tier": "Path B Pilot (4 Real Zones + EMIT)",
+      "corpus_gb": 4.0,
+      "effective_training_patches": 18714,
+      "epochs": 100,
+      "pi5_estimated_days": 1.1,
+      "gpu_hours_1x_a100_equiv": 0.29,
+      "gpu_hours_is_measured": false,
+      "airawat_4h_windows_needed": 0.1,
+      "rented_gpu_cost_usd_est": 0.55,
+      "r2_monthly_storage_usd": 0.0,
+      "aws_s3_comparable_monthly_usd": 0.81
+    },
+    {
+      "tier": "Regional Multi-Season (15 Zones)",
+      "corpus_gb": 100.0,
+      "effective_training_patches": 467861,
+      "epochs": 100,
+      "pi5_estimated_days": 27.9,
+      "gpu_hours_1x_a100_equiv": 7.22,
+      "gpu_hours_is_measured": false,
+      "airawat_4h_windows_needed": 1.9,
+      "rented_gpu_cost_usd_est": 13.65,
+      "r2_monthly_storage_usd": 1.35,
+      "aws_s3_comparable_monthly_usd": 20.3
+    },
+    {
+      "tier": "Pan-India Foundation Corpus (All Seasons)",
+      "corpus_gb": 2048.0,
+      "effective_training_patches": 9581800,
+      "epochs": 100,
+      "pi5_estimated_days": 571.9,
+      "gpu_hours_1x_a100_equiv": 147.87,
+      "gpu_hours_is_measured": false,
+      "airawat_4h_windows_needed": 39.4,
+      "rented_gpu_cost_usd_est": 279.47,
+      "r2_monthly_storage_usd": 30.57,
+      "aws_s3_comparable_monthly_usd": 415.74
+    }
+  ]
+}

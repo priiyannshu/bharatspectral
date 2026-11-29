@@ -12,13 +12,13 @@
 
 | Pillar / Category | Overall Status | Built & Verified Scope | Remaining Work Owner Category |
 |---|---|---|---|
-| **1. Geospatial Boundaries & Seed Artifacts** | **Done (Synthetic Baseline)** | India/state GeoJSONs, synthetic 4-zone JSON cubes, synthetic endmembers | **Path A (Data Replacement)** for real libraries & manifests |
-| **2. Deterministic GIS Spectroscopy Engine (Python)** | **~65% Ready (Path A)** | 30/31 `pytest` specs pass on `s1` (`11.24 ms/px` Termux, `5.73 ms/px` Pi 5) | **Path A (Hardening)** for `<5.0 ms` Pi 5 latency fail, NaN/BBL & FCLS/AUC fixes |
-| **3. Data Ingestion & R2 Packaging Pipeline** | **~45% Ready (Path A)** | CMR searcher, ENVI `memmap` cropper, `uint16` BIP & PNG stager (`3/3` tests pass) | **Path A (Fixes + Execution on `s1`)** — 0 real cubes downloaded yet |
-| **4. Cloudflare Worker Edge API** | **~55% Ready (Path A)** | `16/16` Vitest + `tsc` + `wrangler --dry-run` (`4.8 MiB`) pass on `s1` | **Path A (Remediation + Real R2 Tests)** — FCLS drift & caching bugs |
-| **5. WebGIS Frontend Workstation** | **~55% Ready (Path A)** | Full-screen MapLibre UI, docks, canvas, `tsc` + `vite build` pass on `s1` | **Path A (Remediation)** — MapLibre lifecycle & H₂O chart bugs |
-| **6. Cloud Storage & Live Production Ops** | **~20% Ready (Path A)** | `wrangler.jsonc` configs, legacy static deployment setup | **Path A (R2 Upload + Deploy)** — `rclone`/S3 upload + live Pages/Worker |
-| **7. AI Foundation Model (`BharatSpectral-MAE`) & Benchmarks** | **~10% Ready (Path B)** | Structural baseline skeletons, Slurm script template, static output tables | **Path B (Research / ML)** — Model code, real training, ONNX edge inference |
+| **1. Geospatial Boundaries & Seed Artifacts** | **Done (Real + Seed Baseline)** | India/state GeoJSONs, real AVIRIS-NG `endmembers_india.json` + synthetic test seed | **Complete** (`platform/data_seed/` kept for offline unit tests) |
+| **2. Deterministic GIS Spectroscopy Engine (Python)** | **Done (Path A)** | **42/42** `pytest` specs pass on `s1` (`1.66 ms/px` Pi 5, GeoTIFF, shade/VCA) | **Complete** |
+| **3. Data Ingestion & R2 Packaging Pipeline** | **Done (Path A)** | All 4 real AVIRIS-NG corridors downloaded, SHA-256 verified, cropped, and staged | **Path A (Future Expansion)**: EMIT `.nc` + multi-zoom XYZ pyramids |
+| **4. Cloudflare Worker Edge API** | **Done (Path A)** | **19/19** Vitest + `tsc` + `wrangler deploy` (`80.09 KiB` / `21.19 KiB` gzip) | **Complete** |
+| **5. WebGIS Frontend Workstation** | **Done (Path A)** | MapLibre lifecycle, H₂O curve breaks, rotated polygon hit-test, `vite build` | **Complete** |
+| **6. Cloud Storage & Live Production Ops** | **Done (Path A)** | 30 artifacts (`2.38 GiB`) uploaded to R2; Worker & Pages deployed & live-verified | **Complete** |
+| **7. AI Foundation Model (`BharatSpectral-MAE`) & Benchmarks** | **~55% Ready (Path B Prototype Scaffolded)** | All 7 innovations + `EdgeStudentUnmixer`, `BharatHSI-Bench-Mini` loaders, resumable 4h AIRAWAT trainer/notebook, Pi 5 profile & cost BOM (`5/5` tests pass on `s1`) | **Path B (Execution on `s1` + AIRAWAT 4h GPU)** — Build real patches, run GPU training/ablations, export real ONNX & drop into WebGIS |
 
 ---
 
@@ -27,7 +27,7 @@
 
 - [x] National and state administrative boundaries (`data/geo/india.geojson`, `data/geo/states.geojson`) and lightweight frontend copies (`platform/frontend/public/geo/*.geojson`). *(Verified: present on disk, ~106 KB & ~280 KB)*
 - [x] Synthetic 4-zone seed generator (`platform/data_seed/generate_seed_granules.py`) producing 4 × 400-pixel analytical cubes (`vidarbha_wardha_cotton`, `punjab_ludhiana_residue`, `gujarat_anand_canopy`, `godavari_delta_wetland`) and manifests. *(Verified: executed & consumed by Worker tests)*
-- [ ] **[Path A — Data Replacement]** Replace synthetic analytical curves in `data/processed/spectral_libraries/endmembers_india.json` and `platform/data_seed/endmembers_india.json` with real measured Indian/USGS/ECOSTRESS or VCA-extracted AVIRIS-NG spectra.
+- [x] **[Path A — Data Replacement]** Replace synthetic analytical curves in `data/processed/spectral_libraries/endmembers_india.json` (and R2 `metadata/endmembers_india.json`) with real VCA-extracted AVIRIS-NG India spectra across Gujarat, Vidarbha, Punjab, and Godavari (`platform/data_seed/` retained as offline unit-test fixture). *(Verified: `42/42` `pytest` + live R2/Worker)*
 
 ---
 
@@ -39,10 +39,10 @@
 - [x] Upper convex hull continuum removal, local shoulder depths, 650–700 nm AUC, and red-edge inflection (`src/gis_spectroscopy/continuum_removal.py`). *(Verified: 4/4 `TestContinuumRemoval` + `test_continuum_removal_ignores_atmospheric_spikes` passed on `s1`)*
 - [x] FCLS unmixing (Simplex projection, FISTA PGD, SciPy SLSQP & augmented NNLS) and batch 3D cube unmixing (`src/gis_spectroscopy/linear_unmixing.py`). *(Verified: 5/5 `TestLinearSpectralUnmixing` passed on `s1`)*
 - [x] Spectral Angle Mapper (`sam_classifier.py`), Vertex Component Analysis (`endmember_vca.py`), and unified `HyperspectralDiagnosticEngine` (`pipeline.py`: 6/7 engine tests passed on `s1`; `11.24 ms/pixel` Termux, `5.73 ms/pixel` Pi 5).
-- [ ] **[Path A — Engine Perf Fix]** Fix `test_single_pixel_latency_benchmark` failure on `s1` (`5.73 ms/pixel` vs `< 5.0 ms` threshold) by caching/vectorizing AAM masking inside `compute_continuum_diagnostics` and `pipeline.py`.
-- [ ] **[Path A — Engine Fix]** Fix pre-clamping in `pipeline.py` (`clamp_reflectance` before continuum removal masks NaN/`>1.0` anomalies), fix `chl_auc` `[650, 700]` nm boundary clipping, align 1D vs 3D `local` continuum mode, bound `WBI` / dark-pixel index denominators, and add real-5 nm red-edge derivative smoothing.
-- [ ] **[Path A — Engine Fix]** Remove hardcoded 5-key abundance schema (`compute_standard_subpixel_abundances`) and add photometric shade/scene-VCA endmember support.
-- [ ] **[Path A — Engine Fix]** Add georeferenced GeoTIFF/COG writing (`rasterio`/CRS) to `analyze_cube()` (currently un-georeferenced `tifffile` only).
+- [x] **[Path A — Engine Perf Fix]** Fix `test_single_pixel_latency_benchmark` failure on `s1` (`1.66 ms/pixel` vs `< 5.0 ms` threshold) by caching/vectorizing AAM masking & Gram matrices via `_GridPlan` inside `pipeline.py`. *(Verified: `pytest` on `s1`)*
+- [x] **[Path A — Engine Fix]** Fix pre-clamping in `pipeline.py`, clip `chl_auc` strictly to `[650, 700]` nm, align 1D vs 3D `local` continuum mode, bound `WBI` / dark-pixel index & continuum noise-floor denominators (`5e-3`), and add 5-point triangular red-edge derivative smoothing. *(Verified: `pytest` on `s1`)*
+- [x] **[Path A — Engine Fix]** Remove hardcoded 5-key abundance schema (`compute_standard_subpixel_abundances` + `SubpixelAbundances`) and add photometric shade/scene-VCA endmember support. *(Verified: `test_photometric_shade_and_dynamic_vca_schema`)*
+- [x] **[Path A — Engine Fix]** Add georeferenced GeoTIFF/COG writing (`rasterio`/CRS + `tifffile` GeoTIFF tags) to `analyze_cube()`. *(Verified: `test_cube_analysis_and_tiff_export`)*
 
 ---
 
@@ -52,9 +52,9 @@
 - [x] NASA CMR granule discovery (`C2659129205-ORNL_CLOUD`) across all 4 curated Indian zones (`src/data_ingestion/download_datasets.py`). *(Verified: live CMR `--dry-run` confirmed 4 real AVIRIS-NG L2 granules totaling 42.35 GB)*
 - [x] Pure-NumPy ENVI `.hdr`/`.bin` `memmap` reader, pure-Python UTM → WGS-84 converter, crop selector, and quantized `uint16` BIP exporter (`src/data_ingestion/preprocess_cubes.py`). *(Verified: `tests/test_ingestion_pipeline.py` 3/3 passed on synthetic BIL cube & Anand UTM test)*
 - [x] R2 staging packager generating `.bip.u16`, `.meta.json`, transparent RGBA overlays (`rgb.png`, `cir.png`, `ndre.png`, `ndti.png`), VCA endmember JSONs, and `flightlines_manifest.geojson` (`src/data_ingestion/prepare_r2_tiles.py`), plus `docs/s1_real_data_runbook.md`. *(Verified: `tests/test_ingestion_pipeline.py`)*
-- [ ] **[Path A — Ingestion Fix]** Harden `download_datasets.py`: fix URS OAuth Bearer/Basic redirect auth, validate `Content-Range` + `downloaded == total_len`, run SHA-256 *before* `os.replace()` (and on `416`), add network retries, CMR pagination, and seasonal/phenology-aware granule selection (replacing `2018-04-03` Vidarbha summer / `2016-02-17` Punjab green wheat defaults).
-- [ ] **[Path A — Ingestion Fix]** Harden `preprocess_cubes.py` & `prepare_r2_tiles.py`: strip inline `;` `.hdr` comments, enforce `hdr["bbl"]` bad-band masking, replace 18 GB page-cache thrashing crop scan with strided/integral-image scoring, fail loudly on all-nodata crops, select a valid non-nodata `center` pixel, fix `corners_lonlat` outer bounds + CCW winding, fix `prepare_r2_tiles.py` wavelength comparison (`np.allclose` vs `len()`), and pair `.hdr`/`.bin` by stem.
-- [ ] **[Path A — Data Execution (`s1`)]** Configure NASA Earthdata credentials (`~/.netrc` / token + ORNL DAAC app approval) on `s1`, download all 4 real AVIRIS-NG flightlines, and execute `prepare_r2_tiles.py` against real `.bin` granules.
+- [x] **[Path A — Ingestion Fix]** Harden `download_datasets.py`: fix URS OAuth Bearer/Basic redirect auth, validate `Content-Range` + `downloaded == total_len`, run SHA-256 *before* `os.replace()` (and on `416`), add network retries, CMR pagination, phenology-aware granule selection, and coastal land-intersecting `godavari_delta_wetland` bbox. *(Verified: `test_ingestion_pipeline.py` + 4 live downloads)*
+- [x] **[Path A — Ingestion Fix]** Harden `preprocess_cubes.py` & `prepare_r2_tiles.py`: strip inline `;` `.hdr` comments, enforce `hdr["bbl"]` bad-band masking, strided/integral-image crop scoring, fail loudly on all-nodata crops, select valid non-nodata `center` pixel, outer-edge `corners_lonlat` + CCW winding, `np.allclose` grid check, outlier-filtered VCA (`< 0.85`), and stem `.hdr`/`.bin` pairing. *(Verified: `7/7` ingestion tests)*
+- [x] **[Path A — Data Execution (`s1`)]** Download all 4 real AVIRIS-NG flightlines on `s1` with SHA-256 verification and execute `prepare_r2_tiles.py` (`gujarat_anand_canopy`, `punjab_ludhiana_residue`, `vidarbha_wardha_cotton`, `godavari_delta_wetland`). *(Verified: 4 real `.bip.u16` cubes + 16 PNGs staged)*
 - [ ] **[Path A — Future Expansion]** Add NASA EMIT L2A (`.nc`, 285 bands) ingestion & multi-zoom XYZ/COG tile pyramids for full 30+ km corridors (beyond `1024×1024` crops).
 
 ---
@@ -65,9 +65,9 @@
 - [x] Worker TypeScript API router (`/api/health`, `/api/flightlines`, `/api/spectrum`, `/api/overlay/:id/:mode.png`, `/api/copilot/chat`) in `platform/worker/src/index.ts`. *(Verified: `tsc --noEmit` + `vitest` on `s1`)*
 - [x] TypeScript spectroscopy port (`masking.ts`, `indices.ts`, `continuum.ts` with AAM hull filtering, `unmixing.ts`, `sam.ts`) and SSE Copilot (`ai/copilot.ts`). *(Verified: **16/16 Vitest tests passed** in `113 ms` on `s1`)*
 - [x] O(1) R2 HTTP `Range` binary cube reader (`latlonToUtm`, `latlonToCropPixel`, `resolvePixelSpectrum`, `getOverlayPng`) in `platform/worker/src/storage/r2_cube_reader.ts`. *(Verified: Vitest mocked R2 Range test + `wrangler deploy --dry-run` on `s1` using Node `v22.23.2` -> `4867.05 KiB` / `1162.55 KiB` gzip)*
-- [ ] **[Path A — Worker Critical Fix]** Fix TypeScript `solveFCLS` convergence failure (100-iter plain PGD diverges by up to **15.9–24.8 pp** on $\kappa = 6,672$ endmembers) by switching to Lawson-Hanson NNLS or 300+ iter FISTA with $\lambda_{\max}$ + convergence tolerance, and align continuum/SAM/index thresholds with Python.
-- [ ] **[Path A — Worker Fix]** Fix `r2_cube_reader.ts` caching logic (add TTL/ETag to `getBinaryCubeMeta`, stop bypassing manifest/endmember cache in production), remove 4.73 MB static seed JSON bundle imports, support non-UTM `map_info`, and consume real VCA/regional endmembers.
-- [ ] **[Path A — Worker Security/Reliability Fix]** Validate finite `lat`/`lon` query params (eliminating HTTP 500 on `?lat=abc`), validate `POST /api/copilot/chat` payloads (`400` vs `500`), restrict `/api/overlay/` to `GET`/`HEAD` and stream `obj.body` directly with `ETag`, and wrap fallback SSE stream in `ctx.waitUntil()`.
+- [x] **[Path A — Worker Critical Fix]** Replace 100-iter PGD with exact Active-Set Simplex QP (`p <= 20`) + FISTA fallback (`p > 20`) + photometric shade in `unmixing.ts`, and align continuum/SAM/index thresholds with Python. *(Verified: `19/19` Vitest)*
+- [x] **[Path A — Worker Fix]** Add TTL/ETag caching in `r2_cube_reader.ts`, strip 4.73 MB static seed JSON bundle via `@seed-fallback` alias (`80.09 KiB` / `21.19 KiB` gzip upload), support non-UTM `map_info`, and consume real VCA/regional endmembers. *(Verified: `wrangler deploy --dry-run` & live R2)*
+- [x] **[Path A — Worker Security/Reliability Fix]** Validate finite `lat`/`lon` query params (`400` vs `500`), validate `POST /api/copilot/chat` payloads, restrict `/api/overlay/` to `GET`/`HEAD` with `ETag` streaming, and wrap fallback SSE stream in `ctx.waitUntil()`. *(Verified: `19/19` Vitest)*
 
 ---
 
@@ -76,8 +76,8 @@
 
 - [x] Full-viewport MapLibre layout, floating glassmorphism docks (`FlightlineDock`, `SpectralCurveDock`, `TelemetryHUD`, `CopilotDrawer`, `BasemapToggle`), and `ImageSource` raster overlay wiring. *(Verified: `tsc --noEmit` exits `0`)*
 - [x] Configurable `API_BASE` (`VITE_API_BASE` / Vite dev proxy) and `getOverlayImageUrl()` (`platform/frontend/src/lib/api.ts`), plus visible error badge on `422` nodata clicks (`App.tsx`). *(Verified: `tsc && vite build` passed in `9.55s` on `s1`, producing fresh `platform/frontend/dist/` on `s1`)*
-- [ ] **[Path A — Frontend Critical Fix (`MapCanvas.tsx`)]** Replace `map.isStyleLoaded()`/`map.once("load")` deadlock with `styleReadyRef`, add `"glyphs"` to `DARK_STYLE` for labels, separate `opacity` slider from `bandMode` `updateImage()` + add `"raster-fade-duration": 0`, add `manifest` to initial `flyTo` dependencies, replace `bbox` click test with rotated polygon containment, fix double `/api/spectrum` fetch race, and handle `404` overlay fallbacks cleanly.
-- [ ] **[Path A — Frontend Fix (`App.tsx`, `chart_utils.ts`, UI)]** Add `AbortController` + clear stale `payload` on corridor switch/`422`, ignore `1–4` hotkeys inside text inputs, exclude `maskedWindows` from `chart_utils.ts` `maxY` scaling and break curve strokes across H₂O windows (`1350–1450`, `1800–1950`), de-collide `680`/`705` pin badges, add canvas `ResizeObserver`, and bind band count/wavelength/LLM labels dynamically.
+- [x] **[Path A — Frontend Critical Fix (`MapCanvas.tsx`)]** Replace `map.isStyleLoaded()`/`map.once("load")` deadlock with `styleReadyRef`, add `"glyphs"` to `DARK_STYLE`, separate `opacity` from `bandMode` `updateImage()` + `"raster-fade-duration": 0`, add `manifest` to `flyTo` deps, use rotated polygon containment, fix double `/api/spectrum` fetch race, and handle `404` overlay fallbacks. *(Verified: `tsc && vite build`)*
+- [x] **[Path A — Frontend Fix (`App.tsx`, `chart_utils.ts`, UI)]** Add `AbortController` + clear stale `payload` on corridor switch/`422`, ignore `1–4` hotkeys inside text inputs, exclude `maskedWindows` from `maxY` scaling and break curve strokes across H₂O windows (`1350–1450`, `1800–1950`), de-collide `680`/`705` pin badges, add `ResizeObserver`, and bind labels dynamically. *(Verified: `tsc && vite build`)*
 
 ---
 
@@ -85,16 +85,19 @@
 *What is built:* Cloudflare project bindings (`platform/worker/wrangler.jsonc`, `platform/frontend/wrangler.jsonc`) and initial deployment routes.
 
 - [x] Cloudflare bindings configured for R2 bucket `bharatspectral-cubes` and Workers AI (`platform/worker/wrangler.jsonc`) and Cloudflare Pages (`platform/frontend/wrangler.jsonc`). *(Verified: config inspection)*
-- [ ] **[Path A — Cloud Ops]** Upload staged real `.bip.u16` cubes (~3.4 GB) to R2 via `rclone` or S3 multipart (`boto3`/`aws`), and upload `.meta.json`, `flightlines_manifest.geojson`, `endmembers_india.json`, and `overlays/*.png` via `wrangler r2 object put --remote`.
-- [ ] **[Path A — Cloud Ops]** Deploy updated Worker (`npx wrangler deploy`) and rebuilt Pages `dist/` (`npx wrangler pages deploy dist --project-name bharatspectral`), and verify live end-to-end clicking, streaming Copilot, and R2 Range latency.
+- [x] **[Path A — Cloud Ops]** Upload staged real `.bip.u16` cubes, `.meta.json`, `.vca_endmembers.json`, `flightlines_manifest.geojson`, `endmembers_india.json`, and 16 `overlays/*.png` (`30` artifacts, `2.38 GiB` total) to R2 via pure-Python SigV4 multipart uploader (`src/data_ingestion/upload_r2.py`). *(Verified: post-upload HEAD ETag/size checks)*
+- [x] **[Path A — Cloud Ops]** Deploy updated Worker (`https://bharatspectral-worker.priyanshukh1201.workers.dev`) and rebuilt Pages `dist/` (`https://bharatspectral.pages.dev`), and verify live `/api/flightlines`, `/api/spectrum`, `/api/overlay`, and `/api/copilot/chat` SSE across all 4 zones. *(Verified: live HTTP checks)*
 
 ---
 
-## Category 7: Research Pillar — `BharatSpectral-MAE` & Empirical Benchmarks *(Path B)*
-*What is built:* Documentation, architectural specs (`SSPE`, `RNRL`, `SHT`, `AAM`, `ECSA`, `Ph-LoRA`, `FASU`), structural PyTorch model files, and baseline tables/figures.
+## Category 7: Research Pillar — `BharatSpectral-MAE` & Empirical Benchmarks *(Path B Prototype)*
+*What is built:* Complete modular Path B prototype implementation, multi-sensor `BharatHSI-Bench-Mini` loader, resumable 4-hour AIRAWAT training/ablation/ONNX pipeline, Pi 5 CPU hardware profile, and Dec 10 reimbursement projection.
 
-- [x] Formal project documentation (`docs/VISION.md`, `docs/red_team_validation.md`, `docs/phased_trajectory.md`), 7-chapter theory primers + PDFs (`narratives/`), and AIRAWAT Slurm template (`scripts/airawat_slurm_spectral_mae.sh`).
+- [x] Formal project documentation (`docs/VISION.md`, `docs/red_team_validation.md`, `docs/phased_trajectory.md`), 7-chapter theory primers + PDFs (`narratives/`), and AIRAWAT Slurm templates (`scripts/airawat_slurm_spectral_mae.sh`, `scripts/airawat_slurm_path_b_prototype.sh`).
 - [x] Baseline PyTorch/sklearn model class definitions (`src/baselines/classical_ml.py`, `hybrid_sn.py`, `cnn3d.py`, `spectral_transformer.py`, `spectral_gpt.py`, `ss_mae.py`, `hypersigma.py`) and metric helpers (`src/evaluation/metrics.py`). *(Verified: structural Python files on disk)*
-- [ ] **[Path B — Neural Model]** Implement `BharatSpectral-MAE` architecture with all 7 named innovations (`SSPE`, `RNRL`, `SHT`, `AAM`, `ECSA`, `Ph-LoRA`, `FASU`) and missing `scripts/train_spectral_mae.py`.
-- [ ] **[Path B — Real Benchmarks]** Acquire Indian Pines & `BharatHSI-Bench` real patches (`data/processed/patches/` currently empty), implement real training & cross-domain zero-shot evaluation loops (replacing hardcoded static benchmark tables in `src/baselines/download_sota_models.py` and `outputs/tables/`).
-- [ ] **[Path B — Edge Inference]** Pre-train on AIRAWAT DGX A100, distill to `<15 MB` ONNX student model (`outputs/checkpoints/` currently empty), and integrate ONNX Runtime Web inference into the Cloudflare Worker / browser.
+- [x] **[Path B — Neural Model & 7 Innovations]** Implemented `BharatSpectralMAE` (`nano`/`small`/`base`), `EdgeStudentUnmixer`, and all 7 innovations (`SHT`, `SSPE`, `AAM`, `ECSA`, `RNRL`, `Ph-LoRA`, `FASU`) in `src/bharatspectral_mae/` plus resumable trainer/ONNX exporter (`scripts/train_spectral_mae.py`) and AIRAWAT 4h notebook (`notebooks/04_airawat_path_b_prototype.ipynb`). *(Verified: `venv/bin/python -m pytest tests/test_bharatspectral_mae.py -v` 5/5 passed in 7.00s; `nbformat.validate` passed)*
+- [x] **[Path B — Multi-Sensor Loader & Benchmark Runner]** Implemented `src/bharat_bench/` (`emit_downloader.py`, `indian_pines.py`, `patch_builder.py`, `dataset.py`) and `scripts/run_benchmarks_and_ablations.py`. *(Verified: live EMIT CMR `--dry-run` returned 5+5 granules; synthetic smoke + ONNX parity verified)*
+- [x] **[Path B — Pi 5 Edge Profile & Reimbursement BOM]** Set up isolated `venv/` (`torch==2.15.0+cpu`, `onnxruntime`, `scikit-learn`, `netCDF4`, `matplotlib`) on `s1`, measured Pi 5 throughput (`19.39 samp/s` `small`, `111.15 samp/s` `nano`, `0.1286 MB` ONNX @ `0.0835 ms/px`), and generated `outputs/tables/path_b_reimbursement_projection.json` + `outputs/figures/path_b_scaling_and_cost.png`.
+- [ ] **[Path B — Real Data Prep (`s1`)]** Once Path A finishes downloading/cropping all 4 AVIRIS-NG zones, run `src.bharat_bench.emit_downloader` (1–2 EMIT L2A crops), `src.bharat_bench.indian_pines`, and `src.bharat_bench.patch_builder` to populate `data/processed/patches/bharathsi_mini/`.
+- [ ] **[Path B — AIRAWAT 4h GPU Execution]** Run `notebooks/04_airawat_path_b_prototype.ipynb` (or `scripts/airawat_slurm_path_b_prototype.sh`) on AIRAWAT to complete `pretrain`, `finetune_fasu`, `<15 MB` ONNX distillation, real baseline/ablation tables (`outputs/tables/path_b_benchmarks.*`, `path_b_ablations.*`), and measured `hardware_profile_cuda.json`.
+- [ ] **[Path B — Final Cost Report & WebGIS Drop-In]** Re-run `scripts/benchmark_pi5_vs_gpu.py` on `s1` with the measured AIRAWAT CUDA profile to finalize the Dec 10 reimbursement scaling charts, and apply the `onnxruntime-web` integration patch (`docs/path_b_prototype_and_webgis_patch.md`) once Path A settles.

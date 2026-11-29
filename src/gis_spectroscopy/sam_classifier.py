@@ -93,7 +93,7 @@ def compute_sam_classification(
         y = raw_y
 
     norm_y = np.linalg.norm(y)
-    candidates: List[SamCandidate] = []
+    scored: List[Tuple[float, SamCandidate]] = []
 
     for ref in reference_signatures:
         ref_id = ref.get("id", "unknown")
@@ -115,14 +115,18 @@ def compute_sam_classification(
             angle_rad = float(np.arccos(cosine))
             confidence = max(0.0, min(100.0, (1.0 - angle_rad / (np.pi / 2)) * 100.0))
 
-        candidates.append(SamCandidate(
-            id=ref_id,
-            label=ref_label,
-            spectral_angle_rad=round(angle_rad, 4),
-            confidence_pct=round(confidence, 1)
+        scored.append((
+            angle_rad,
+            SamCandidate(
+                id=ref_id,
+                label=ref_label,
+                spectral_angle_rad=round(angle_rad, 4),
+                confidence_pct=round(confidence, 1),
+            ),
         ))
 
-    candidates.sort(key=lambda c: c.spectral_angle_rad)
+    scored.sort(key=lambda item: item[0])
+    candidates = [item[1] for item in scored]
 
     top = candidates[0] if candidates else None
     return SamClassification(
@@ -130,6 +134,61 @@ def compute_sam_classification(
         spectral_angle_rad=top.spectral_angle_rad if top else 0.0,
         confidence_pct=top.confidence_pct if top else 0.0,
         candidates=candidates
+    )
+
+
+def compute_sam_from_matrix(
+    y_valid: np.ndarray,
+    ref_matrix_valid: np.ndarray,
+    ref_norms: np.ndarray,
+    ref_ids: Sequence[str],
+    ref_labels: Sequence[str],
+) -> SamClassification:
+    """
+    Fast pre-stacked SAM evaluation for cached pipelines (avoids per-pixel norm & slicing).
+    Args:
+        y_valid: (B_valid,) vector
+        ref_matrix_valid: (B_valid, p) pre-masked reference endmember matrix
+        ref_norms: (p,) precomputed L2 norms of reference columns
+    """
+    p = len(ref_ids)
+    if p == 0 or y_valid.size == 0:
+        return SamClassification(
+            top_match="Unknown Material",
+            spectral_angle_rad=0.0,
+            confidence_pct=0.0,
+            candidates=[],
+        )
+
+    norm_y = float(np.linalg.norm(y_valid))
+    if np.isnan(norm_y) or norm_y < 1e-7:
+        angles = np.full(p, float(np.pi / 2), dtype=np.float64)
+        confidences = np.zeros(p, dtype=np.float64)
+    else:
+        dots = y_valid @ ref_matrix_valid
+        denoms = norm_y * ref_norms
+        valid = denoms >= 1e-14
+        safe_denoms = np.where(valid, denoms, 1.0)
+        cosines = np.where(valid, np.clip(dots / safe_denoms, -1.0, 1.0), 0.0)
+        angles = np.where(valid, np.arccos(cosines), float(np.pi / 2))
+        confidences = np.clip((1.0 - angles / (np.pi / 2)) * 100.0, 0.0, 100.0)
+
+    order = np.argsort(angles)
+    candidates = [
+        SamCandidate(
+            id=ref_ids[int(idx)],
+            label=ref_labels[int(idx)],
+            spectral_angle_rad=round(float(angles[int(idx)]), 4),
+            confidence_pct=round(float(confidences[int(idx)]), 1),
+        )
+        for idx in order
+    ]
+    top = candidates[0]
+    return SamClassification(
+        top_match=top.label,
+        spectral_angle_rad=top.spectral_angle_rad,
+        confidence_pct=top.confidence_pct,
+        candidates=candidates,
     )
 
 

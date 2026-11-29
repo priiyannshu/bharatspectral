@@ -63,14 +63,50 @@ python3 -m src.data_ingestion.prepare_r2_tiles --data-root data --staging-dir ou
 
 ## 5. Upload Staged Artifacts to Cloudflare R2 (`bharatspectral-cubes`)
 
+> **Important (Wrangler v4):** Always pass `--remote` to `wrangler r2 object put` (otherwise Wrangler writes only to local `.wrangler/state`). Additionally, Wrangler has a `~300 MiB` single-put ceiling, so upload the `~600–850 MB` `.bip.u16` cubes via **S3 Multipart** against Cloudflare R2's S3 API (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`).
+
+### Option A — Automated Pure-Python S3 + Multipart Uploader (Recommended on `s1`)
+
+Uses `R2_ACCESS_KEY_ID` + `R2_SECRET_ACCESS_KEY`, or derives S3 SigV4 credentials directly from `CLOUDFLARE_API_TOKEN` (`Access Key ID = token id`, `Secret = SHA-256(token)`):
+
 ```bash
-wrangler r2 object put bharatspectral-cubes/metadata/flightlines_manifest.geojson --file outputs/r2_staging/metadata/flightlines_manifest.geojson
+# Preview all uploads and multipart chunking
+python3 -m src.data_ingestion.upload_r2 --dry-run
+
+# Upload metadata, PNG overlays, and >300 MiB .bip.u16 cubes (32 MiB multipart chunks)
+python3 -m src.data_ingestion.upload_r2 --staging-dir outputs/r2_staging --bucket bharatspectral-cubes
+```
+
+### Option B — Small Metadata, Endmembers, & Overlays (`wrangler r2 object put --remote`)
+
+```bash
+npx wrangler r2 object put bharatspectral-cubes/metadata/flightlines_manifest.geojson \
+  --file outputs/r2_staging/metadata/flightlines_manifest.geojson --remote
+
+npx wrangler r2 object put bharatspectral-cubes/metadata/endmembers_india.json \
+  --file outputs/r2_staging/metadata/endmembers_india.json --remote
 
 for zone in vidarbha_wardha_cotton punjab_ludhiana_residue gujarat_anand_canopy godavari_delta_wetland; do
-  wrangler r2 object put "bharatspectral-cubes/flightlines/${zone}.bip.u16" --file "outputs/r2_staging/flightlines/${zone}.bip.u16"
-  wrangler r2 object put "bharatspectral-cubes/flightlines/${zone}.meta.json" --file "outputs/r2_staging/flightlines/${zone}.meta.json"
+  npx wrangler r2 object put "bharatspectral-cubes/flightlines/${zone}.meta.json" \
+    --file "outputs/r2_staging/flightlines/${zone}.meta.json" --remote
+  npx wrangler r2 object put "bharatspectral-cubes/flightlines/${zone}.vca_endmembers.json" \
+    --file "outputs/r2_staging/flightlines/${zone}.vca_endmembers.json" --remote
   for mode in rgb cir ndre ndti; do
-    wrangler r2 object put "bharatspectral-cubes/overlays/${zone}/${mode}.png" --file "outputs/r2_staging/overlays/${zone}/${mode}.png"
+    npx wrangler r2 object put "bharatspectral-cubes/overlays/${zone}/${mode}.png" \
+      --file "outputs/r2_staging/overlays/${zone}/${mode}.png" --remote
   done
 done
+```
+
+### Option C — Multi-Hundred-MB `.bip.u16` Cubes via S3 Multipart (`rclone` / `boto3`)
+
+```bash
+# Using rclone (configured with Cloudflare R2 S3 remote `r2:`):
+rclone copy outputs/r2_staging/flightlines/ r2:bharatspectral-cubes/flightlines/ \
+  --include "*.bip.u16" --s3-upload-cutoff 100M --s3-chunk-size 64M --progress
+
+# Or using AWS CLI / boto3 S3 multipart against R2 endpoint:
+# aws s3 cp outputs/r2_staging/flightlines/ s3://bharatspectral-cubes/flightlines/ \
+#   --recursive --exclude "*" --include "*.bip.u16" \
+#   --endpoint-url "https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
 ```

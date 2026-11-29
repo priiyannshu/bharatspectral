@@ -390,6 +390,13 @@ class TestHyperspectralDiagnosticEngine:
     def engine(self):
         return HyperspectralDiagnosticEngine()
 
+    @pytest.fixture
+    def seed_engine(self):
+        return HyperspectralDiagnosticEngine(
+            endmembers_library_path="platform/data_seed/endmembers_india.json",
+            vca_endmembers_dir=None,
+        )
+
     def test_analyze_pixel_schema_parity(self, engine):
         wls = np.linspace(380.0, 2510.0, 425)
         spec = np.clip(0.05 + 0.35 / (1.0 + np.exp(-(wls - 720) / 15)), 0.0, 1.0)
@@ -454,7 +461,7 @@ class TestHyperspectralDiagnosticEngine:
         assert d["sam_classification"]["confidence_pct"] >= 0.0
         assert len(d["sam_classification"]["candidates"]) > 0
 
-    def test_seed_flightline_vidarbha_cotton(self, engine):
+    def test_seed_flightline_vidarbha_cotton(self, seed_engine):
         path = "platform/data_seed/flightlines/vidarbha_wardha_cotton.json"
         assert os.path.exists(path)
         with open(path, "r", encoding="utf-8") as f:
@@ -462,7 +469,7 @@ class TestHyperspectralDiagnosticEngine:
 
         assert fl["total_bands"] == 425
         p0 = fl["pixels"][0]
-        payload = engine.analyze_pixel(
+        payload = seed_engine.analyze_pixel(
             wavelengths=fl["wavelengths"],
             reflectance=p0["reflectance"],
             sensor_name=fl["sensor"],
@@ -474,7 +481,7 @@ class TestHyperspectralDiagnosticEngine:
         assert d["sam_classification"]["top_match"] != ""
         assert d["subpixel_abundances"]["healthy_crop_fraction"] > 0.0
 
-    def test_seed_flightline_punjab_residue(self, engine):
+    def test_seed_flightline_punjab_residue(self, seed_engine):
         # NASA EMIT sensor (285 bands)
         path = "platform/data_seed/flightlines/punjab_ludhiana_residue.json"
         assert os.path.exists(path)
@@ -483,7 +490,7 @@ class TestHyperspectralDiagnosticEngine:
 
         assert fl["total_bands"] == 285
         p0 = fl["pixels"][0]
-        payload = engine.analyze_pixel(
+        payload = seed_engine.analyze_pixel(
             wavelengths=fl["wavelengths"],
             reflectance=p0["reflectance"],
             sensor_name=fl["sensor"],
@@ -497,14 +504,14 @@ class TestHyperspectralDiagnosticEngine:
         # Residue fraction must be prominent in Ludhiana stubble burning corridor
         assert d["subpixel_abundances"]["dry_residue_fraction"] > 0.20
 
-    def test_seed_flightline_godavari_wetland(self, engine):
+    def test_seed_flightline_godavari_wetland(self, seed_engine):
         path = "platform/data_seed/flightlines/godavari_delta_wetland.json"
         assert os.path.exists(path)
         with open(path, "r", encoding="utf-8") as f:
             fl = json.load(f)
 
         p0 = fl["pixels"][0]
-        payload = engine.analyze_pixel(
+        payload = seed_engine.analyze_pixel(
             wavelengths=fl["wavelengths"],
             reflectance=p0["reflectance"],
             sensor_name=fl["sensor"],
@@ -542,6 +549,7 @@ class TestHyperspectralDiagnosticEngine:
         spec[10] = np.nan
         spec[20] = np.inf
         spec[30] = -np.inf
+        spec[55] = 4.2
 
         payload = engine.analyze_pixel(wls, spec)
         json_str = payload.to_json()
@@ -554,14 +562,98 @@ class TestHyperspectralDiagnosticEngine:
         assert parsed["sam_classification"]["spectral_angle_rad"] >= 0.0
         assert parsed["spectral_curve"]["reflectance"][10] == 0.0
         assert parsed["spectral_curve"]["reflectance"][20] == 1.0
+        # Corrupted inf / >1.0 bands must NOT pull convex hull baseline to 1.0
+        assert max(parsed["spectral_curve"]["hull_reflectance"]) <= 0.31
+        assert parsed["continuum_diagnostics"]["chlorophyll_depth_680nm"] == 0.0
+
+    def test_chl_auc_clipped_to_650_700_and_1d_3d_local_parity(self):
+        wls = np.array([600.0, 640.0, 660.0, 680.0, 690.0, 710.0, 750.0])
+        r = np.array([0.5, 0.5, 0.0, 0.0, 0.0, 0.5, 0.5])
+        res = compute_continuum_diagnostics(wls, r, mode="hull")
+        # Strictly integrated inside [650, 700] (<= 50.0 max possible AUC)
+        assert 0.0 < res.diagnostics.chlorophyll_auc <= 50.0
+
+        # 1D vs 3D local mode exact parity
+        wls100 = np.linspace(400.0, 2400.0, 100)
+        rng = np.random.default_rng(7)
+        cube = rng.uniform(0.1, 0.5, (2, 3, 100))
+        d3 = compute_local_feature_depth(wls100, cube, (550.0, 600.0), 680.0, (740.0, 780.0))
+        for i in range(2):
+            for j in range(3):
+                d1 = compute_local_feature_depth(wls100, cube[i, j], (550.0, 600.0), 680.0, (740.0, 780.0))
+                assert pytest.approx(d1, abs=1e-12) == float(d3[i, j])
+
+    def test_dark_pixel_index_bounds_and_red_edge_smoothing(self):
+        wls = np.linspace(380.0, 2510.0, 425)
+        dark = np.full(425, 0.0002)
+        idx = compute_narrowband_indices(wls, dark)
+        assert idx.ndre == 0.0
+        assert idx.pri == 0.0
+        assert idx.wbi == 1.0
+        assert idx.ndti == 0.0
+        assert idx.mtci == 1.0
+
+        # Single-band 5nm sensor spike at 740nm shouldn't overpower smooth 720nm red-edge
+        clean_re = 0.05 + 0.35 / (1.0 + np.exp(-(wls - 720.0) / 15.0))
+        noisy_re = clean_re.copy()
+        idx_740 = find_closest_band_index(wls, 740.0)
+        noisy_re[idx_740] += 0.03
+        res_noisy = compute_continuum_diagnostics(wls, noisy_re)
+        assert 712.0 <= res_noisy.diagnostics.red_edge_inflection_nm <= 728.0
+
+    def test_photometric_shade_and_dynamic_vca_schema(self, engine, tmp_path):
+        wls = np.linspace(380.0, 2510.0, 425)
+        em = engine._get_resampled_endmembers(wls)
+        shadowed_veg = em["green_healthy_canopy"] * 0.30
+        payload = engine.analyze_pixel(wls, shadowed_veg)
+        assert payload.subpixel_abundances.shade_fraction > 0.50
+        assert payload.subpixel_abundances.healthy_crop_fraction > 0.80
+        assert payload.subpixel_abundances.standing_water_fraction < 0.05
+
+        # Arbitrary non-5-key VCA library support
+        vca_path = tmp_path / "custom_zone.vca_endmembers.json"
+        vca_payload = {
+            "zone_id": "custom_zone",
+            "wavelengths": wls.tolist(),
+            "endmembers": [
+                {"endmember_index": 0, "top_match": "Gossypium Canopy", "reflectance": em["green_healthy_canopy"].tolist()},
+                {"endmember_index": 1, "top_match": "Vertisol Clay Soil", "reflectance": em["black_cotton_soil"].tolist()},
+                {"endmember_index": 2, "top_match": "Dry Straw Residue", "reflectance": em["dry_crop_residue"].tolist()},
+            ],
+        }
+        vca_path.write_text(json.dumps(vca_payload), encoding="utf-8")
+        vca_engine = HyperspectralDiagnosticEngine(endmembers_library_path=str(vca_path))
+        vca_res = vca_engine.analyze_pixel(wls, 0.7 * em["green_healthy_canopy"] + 0.3 * em["black_cotton_soil"])
+        assert vca_res.subpixel_abundances.healthy_crop_fraction > 0.5
+        assert vca_res.subpixel_abundances.exposed_soil_fraction > 0.15
+        assert vca_res.subpixel_abundances.endmember_fractions is not None
+        assert "vca_0" in vca_res.subpixel_abundances.endmember_fractions
 
     def test_cube_analysis_and_tiff_export(self, engine, tmp_path):
         wls = np.linspace(400.0, 2400.0, 50)
         cube = np.random.uniform(0.1, 0.6, (4, 4, 50))
         out_tif = str(tmp_path / "test_cube.tif")
+        map_info = {
+            "projection": "UTM",
+            "ref_pixel_x": 1.0,
+            "ref_pixel_y": 1.0,
+            "easting": 287000.0,
+            "northing": 2497000.0,
+            "pixel_size_x": 5.0,
+            "pixel_size_y": 5.0,
+            "utm_zone": 43,
+            "hemisphere": "NORTH",
+            "rotation_deg": 0.0,
+        }
 
-        bundle = engine.analyze_cube(wls, cube, output_file=out_tif)
+        bundle = engine.analyze_cube(wls, cube, output_file=out_tif, map_info=map_info)
         assert "indices" in bundle
         assert "abundances" in bundle
         assert os.path.exists(out_tif)
         assert os.path.getsize(out_tif) > 0
+        tifffile = pytest.importorskip("tifffile")
+        with tifffile.TiffFile(out_tif) as tf:
+            tags = {t.code for t in tf.pages[0].tags.values()}
+            assert 33550 in tags  # ModelPixelScaleTag
+            assert 33922 in tags  # ModelTiepointTag
+            assert 34735 in tags  # GeoKeyDirectoryTag

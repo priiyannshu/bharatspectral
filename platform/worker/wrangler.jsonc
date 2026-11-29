@@ -4,6 +4,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2024-10-01",
   "compatibility_flags": ["nodejs_compat"],
+  "alias": {
+    "@seed-fallback": "./src/storage/seed_fallback_prod.ts"
+  },
   "r2_buckets": [
     {
       "binding": "CUBES_BUCKET",

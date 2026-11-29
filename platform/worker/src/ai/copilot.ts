@@ -114,12 +114,61 @@ export function generateDeterministicAdvisory(config: CopilotPromptConfig): stri
   return advice;
 }
 
+const ALLOWED_ROLES = new Set(["farmer", "agronomist", "admin"]);
+
+export function validateCopilotPayload(body: any): { valid: boolean; error?: string } {
+  if (!body || typeof body !== "object") {
+    return { valid: false, error: "Request body must be a JSON object." };
+  }
+  if (typeof body.role !== "string" || !ALLOWED_ROLES.has(body.role)) {
+    return { valid: false, error: "Field 'role' must be one of: farmer, agronomist, admin." };
+  }
+  const t = body.telemetry;
+  if (!t || typeof t !== "object") {
+    return { valid: false, error: "Field 'telemetry' must be a valid DiagnosticPayload object." };
+  }
+  const requiredSections = [
+    "sensor",
+    "coordinates",
+    "narrowband_indices",
+    "continuum_diagnostics",
+    "subpixel_abundances",
+    "sam_classification",
+  ];
+  for (const sec of requiredSections) {
+    if (!t[sec] || typeof t[sec] !== "object") {
+      return { valid: false, error: `Missing or invalid telemetry section '${sec}'.` };
+    }
+  }
+  if (
+    !Number.isFinite(t.coordinates.latitude) ||
+    !Number.isFinite(t.coordinates.longitude) ||
+    !Number.isFinite(t.narrowband_indices.ndre) ||
+    !Number.isFinite(t.continuum_diagnostics.chlorophyll_depth_680nm) ||
+    !Number.isFinite(t.subpixel_abundances.reconstruction_rmse)
+  ) {
+    return { valid: false, error: "Telemetry contains missing or non-finite numeric fields." };
+  }
+  if (body.query !== undefined && typeof body.query !== "string") {
+    return { valid: false, error: "Optional 'query' field must be a string." };
+  }
+  return { valid: true };
+}
+
+const SSE_CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Expose-Headers": "X-Copilot-Model",
+};
+
 /**
  * Handles SSE streaming copilot chat response.
  */
 export async function handleCopilotStream(
   config: CopilotPromptConfig,
-  env?: WorkerEnv
+  env?: WorkerEnv,
+  ctx?: ExecutionContext
 ): Promise<Response> {
   // Try available high-speed Llama models on Cloudflare Workers AI
   if (env?.AI) {
@@ -148,7 +197,8 @@ export async function handleCopilotStream(
             "Content-Type": "text/event-stream; charset=utf-8",
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "Access-Control-Allow-Origin": "*",
+            "X-Copilot-Model": String(model),
+            ...SSE_CORS_HEADERS,
           },
         });
       } catch (err) {
@@ -165,23 +215,36 @@ export async function handleCopilotStream(
   const writer = writable.getWriter();
   const encoder = new TextEncoder();
 
-  // Stream words in chunks with small delay emulation
-  (async () => {
-    for (let i = 0; i < words.length; i++) {
-      const chunk = (i === 0 ? "" : " ") + words[i];
-      const sseMsg = `data: ${JSON.stringify({ response: chunk })}\n\n`;
-      await writer.write(encoder.encode(sseMsg));
+  const streamTask = (async () => {
+    try {
+      for (let i = 0; i < words.length; i++) {
+        const chunk = (i === 0 ? "" : " ") + words[i];
+        const sseMsg = `data: ${JSON.stringify({ response: chunk })}\n\n`;
+        await writer.write(encoder.encode(sseMsg));
+      }
+      await writer.write(encoder.encode("data: [DONE]\n\n"));
+    } catch (err) {
+      console.warn("SSE fallback stream aborted:", err);
+    } finally {
+      try {
+        await writer.close();
+      } catch {
+        // already closed
+      }
     }
-    await writer.write(encoder.encode("data: [DONE]\n\n"));
-    await writer.close();
   })();
+
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(streamTask);
+  }
 
   return new Response(readable, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache",
       "Connection": "keep-alive",
-      "Access-Control-Allow-Origin": "*",
+      "X-Copilot-Model": "Deterministic-Physics-Fallback",
+      ...SSE_CORS_HEADERS,
     },
   });
 }

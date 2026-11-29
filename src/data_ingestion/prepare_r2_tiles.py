@@ -32,9 +32,10 @@ from src.data_ingestion.preprocess_cubes import (
 )
 from src.gis_spectroscopy.endmember_vca import (
     label_endmembers_with_sam,
-    load_reference_library,
+    load_endmember_library_with_wavelengths,
     vertex_component_analysis,
 )
+from src.gis_spectroscopy.linear_unmixing import classify_endmember_bucket
 from src.gis_spectroscopy.wavelength_utils import resample_spectrum
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -81,14 +82,35 @@ def generate_overlay_pngs(bip_path: str, meta: Dict[str, Any], overlay_dir: str)
 
     mm = np.memmap(bip_path, dtype="<u2", mode="r", shape=(rows, cols, bands))
 
-    # Determine valid pixels from mid-VNIR band
-    mid_b = bands // 4
-    valid_mask = mm[:, :, mid_b] != nodata_u16
+    # Determine valid pixels across multiple clean bands
+    valid_bands = meta.get("valid_band_indices") or list(range(bands))
+    check_bands = sorted({int(valid_bands[int(f * (len(valid_bands) - 1))]) for f in (0.1, 0.3, 0.5, 0.7, 0.9)})
+    valid_mask = np.all(mm[:, :, check_bands] != nodata_u16, axis=-1)
     alpha = np.where(valid_mask, 255, 0).astype(np.uint8)
 
     def band_at(target_nm: float) -> np.ndarray:
-        idx = int(np.argmin(np.abs(wls - target_nm)))
-        arr = mm[:, :, idx].astype(np.float32) / scale
+        if wls.size == 0:
+            return np.zeros((rows, cols), dtype=np.float32)
+        if target_nm <= wls[0]:
+            idx0, idx1, t = 0, 0, 0.0
+        elif target_nm >= wls[-1]:
+            idx0, idx1, t = len(wls) - 1, len(wls) - 1, 0.0
+        else:
+            pos = int(np.searchsorted(wls, target_nm, side="left"))
+            if abs(wls[pos] - target_nm) <= 1e-3:
+                idx0, idx1, t = pos, pos, 0.0
+            else:
+                idx0 = max(0, pos - 1)
+                idx1 = min(len(wls) - 1, pos)
+                dx = wls[idx1] - wls[idx0]
+                t = float((target_nm - wls[idx0]) / dx) if abs(dx) > 1e-7 else 0.0
+
+        b0 = mm[:, :, idx0].astype(np.float32) / scale
+        if idx0 == idx1 or t == 0.0:
+            arr = b0
+        else:
+            b1 = mm[:, :, idx1].astype(np.float32) / scale
+            arr = b0 + t * (b1 - b0)
         arr[~valid_mask] = 0.0
         return arr
 
@@ -133,8 +155,9 @@ def generate_overlay_pngs(bip_path: str, meta: Dict[str, Any], overlay_dir: str)
     save_rgba("cir", cir_img)
 
     # 3. NDRE Canopy Nitrogen: (R790 - R720) / (R790 + R720)
-    ndre_denom = np.where((r790 + r720) > 1e-5, r790 + r720, 1e-5)
-    ndre = np.where(valid_mask, (r790 - r720) / ndre_denom, 0.0)
+    ndre_sum = r790 + r720
+    ndre_denom = np.where(np.abs(ndre_sum) > 1e-3, ndre_sum, 1.0)
+    ndre = np.where(valid_mask & (np.abs(ndre_sum) > 1e-3), np.clip((r790 - r720) / ndre_denom, -1.0, 1.0), 0.0)
     ndre_stops = [
         (0.0, (127, 29, 29)),    # Bare / severe stress (dark red)
         (0.35, (234, 179, 8)),   # Sparse / moderate (amber)
@@ -144,8 +167,9 @@ def generate_overlay_pngs(bip_path: str, meta: Dict[str, Any], overlay_dir: str)
     save_rgba("ndre", _apply_colormap(ndre, valid_mask, ndre_stops, vmin=-0.05, vmax=0.55))
 
     # 4. NDTI Residue / Tillage: (R1660 - R2330) / (R1660 + R2330)
-    ndti_denom = np.where((r1660 + r2330) > 1e-5, r1660 + r2330, 1e-5)
-    ndti = np.where(valid_mask, (r1660 - r2330) / ndti_denom, 0.0)
+    ndti_sum = r1660 + r2330
+    ndti_denom = np.where(np.abs(ndti_sum) > 1e-3, ndti_sum, 1.0)
+    ndti = np.where(valid_mask & (np.abs(ndti_sum) > 1e-3), np.clip((r1660 - r2330) / ndti_denom, -1.0, 1.0), 0.0)
     ndti_stops = [
         (0.0, (30, 58, 138)),    # Water / moist dark soil
         (0.45, (120, 53, 15)),   # Bare soil
@@ -173,32 +197,45 @@ def extract_scene_endmembers_vca(
     valid_bands = np.asarray(meta["valid_band_indices"], dtype=int)
 
     mm = np.memmap(bip_path, dtype="<u2", mode="r", shape=(rows, cols, bands))
-    mid_b = bands // 4
-    valid_rc = np.argwhere(mm[:, :, mid_b] != nodata_u16)
+    check_bands = sorted({int(valid_bands[int(f * (len(valid_bands) - 1))]) for f in (0.1, 0.3, 0.5, 0.7, 0.9)}) if len(valid_bands) > 0 else [bands // 4]
+    valid_mask = np.all(mm[:, :, check_bands] != nodata_u16, axis=-1)
+    valid_rc = np.argwhere(valid_mask)
     if valid_rc.shape[0] == 0:
         return []
 
     step = max(1, valid_rc.shape[0] // max_sample_pixels)
     sampled_rc = valid_rc[::step][:max_sample_pixels]
-    spectra = mm[sampled_rc[:, 0], sampled_rc[:, 1], :].astype(np.float64) / scale
+    spectra_raw = mm[sampled_rc[:, 0], sampled_rc[:, 1], :]
     del mm
+    spectra = np.where(spectra_raw == nodata_u16, 0.0, spectra_raw.astype(np.float64) / scale)
+
+    # Filter out rare saturated glint/thermal outliers (>= 0.85 on clean bands) when >=80% remain
+    clean_max = np.max(spectra[:, valid_bands], axis=1) if len(valid_bands) > 0 else np.max(spectra, axis=1)
+    inliers = spectra[clean_max < 0.85]
+    vca_pool = inliers if len(inliers) >= max(n_endmembers, int(0.80 * len(spectra))) else spectra
 
     # Run VCA strictly on clean atmospheric bands, then recover full-band signatures
-    extracted_clean, indices = vertex_component_analysis(spectra[:, valid_bands], n_endmembers=n_endmembers)
+    extracted_clean, indices = vertex_component_analysis(vca_pool[:, valid_bands], n_endmembers=n_endmembers)
     del extracted_clean
-    full_endmembers = spectra[indices, :]
+    full_endmembers = vca_pool[indices, :]
 
     # Resample reference library to sensor wavelengths for SAM labeling
-    raw_lib = load_reference_library()
-    lib_wls = np.linspace(380.0, 2510.0, 425)
+    loaded_wls, raw_lib = load_endmember_library_with_wavelengths()
+    lib_wls = loaded_wls if loaded_wls is not None else np.linspace(380.0, 2510.0, 425)
     resampled_lib = []
     for ref in raw_lib:
         r_arr = np.asarray(ref["reflectance"], dtype=np.float64)
-        if len(r_arr) != len(wls):
+        if len(r_arr) != len(wls) or len(lib_wls) != len(wls) or not np.allclose(lib_wls, wls, atol=0.1):
             r_arr = resample_spectrum(lib_wls, r_arr, wls)
         resampled_lib.append({"id": ref["id"], "label": ref["label"], "reflectance": r_arr})
 
-    return label_endmembers_with_sam(full_endmembers, resampled_lib, valid_band_indices=valid_bands)
+    labeled = label_endmembers_with_sam(full_endmembers, resampled_lib, valid_band_indices=valid_bands)
+    for item in labeled:
+        em_id = f"vca_{item['endmember_index']}"
+        item["id"] = em_id
+        item["label"] = item["top_match"]
+        item["category"] = classify_endmember_bucket(em_id, label=item["top_match"])
+    return labeled
 
 
 def stage_zone_for_r2(
@@ -239,7 +276,12 @@ def stage_zone_for_r2(
     bip_dst = os.path.join(fl_out_dir, f"{zone_id}.bip.u16")
     meta_dst = os.path.join(fl_out_dir, f"{zone_id}.meta.json")
     if os.path.abspath(bip_src) != os.path.abspath(bip_dst):
-        shutil.copy2(bip_src, bip_dst)
+        if os.path.exists(bip_dst):
+            os.remove(bip_dst)
+        try:
+            os.link(bip_src, bip_dst)
+        except (OSError, AttributeError):
+            shutil.copy2(bip_src, bip_dst)
 
     generate_overlay_pngs(bip_dst, meta, ov_out_dir)
 
@@ -260,22 +302,38 @@ def stage_zone_for_r2(
     return meta
 
 
+def _ensure_ccw_ring(ring: List[List[float]]) -> List[List[float]]:
+    """Ensures a closed GeoJSON polygon ring follows RFC 7946 counter-clockwise winding."""
+    if len(ring) < 4:
+        return ring
+    pts = ring if ring[0] == ring[-1] else ring + [ring[0]]
+    area2 = 0.0
+    for i in range(len(pts) - 1):
+        x0, y0 = pts[i]
+        x1, y1 = pts[i + 1]
+        area2 += x0 * y1 - x1 * y0
+    if area2 < 0.0:
+        rev = list(reversed(pts))
+        return rev
+    return pts
+
+
 def build_manifest_geojson(zone_metas: List[Dict[str, Any]], out_path: str) -> Dict[str, Any]:
     """Builds metadata/flightlines_manifest.geojson from real staged zone metadata."""
     features = []
     for meta in zone_metas:
         corners = meta.get("corners_lonlat")
         if corners and len(corners) == 4:
-            ring = corners + [corners[0]]
+            ring = _ensure_ccw_ring([list(pt) for pt in corners] + [list(corners[0])])
         else:
             min_lon, min_lat, max_lon, max_lat = meta["bbox"]
-            ring = [
+            ring = _ensure_ccw_ring([
                 [min_lon, min_lat],
                 [max_lon, min_lat],
                 [max_lon, max_lat],
                 [min_lon, max_lat],
                 [min_lon, min_lat],
-            ]
+            ])
 
         features.append(
             {
@@ -331,15 +389,18 @@ def main() -> None:
     for zone_id in zones:
         proc_dir = os.path.join(args.data_root, "processed", "cubes", zone_id)
         if not os.path.exists(os.path.join(proc_dir, "cube.bip.u16")):
-            # Auto-preprocess if raw .hdr + .bin exist for this zone
+            # Auto-preprocess if raw .hdr + .bin pair with matching stem exists for this zone
             raw_dir = os.path.join(args.data_root, "raw", "aviris_ng_india", zone_id)
             if os.path.isdir(raw_dir):
-                hdrs = [f for f in os.listdir(raw_dir) if f.endswith(".hdr")]
-                bins = [f for f in os.listdir(raw_dir) if f.endswith(".bin")]
-                if hdrs and bins:
+                files = os.listdir(raw_dir)
+                hdr_by_stem = {os.path.splitext(f)[0]: f for f in files if f.endswith(".hdr")}
+                bin_by_stem = {os.path.splitext(f)[0]: f for f in files if f.endswith(".bin")}
+                matched_stems = sorted(set(hdr_by_stem.keys()) & set(bin_by_stem.keys()))
+                if matched_stems:
+                    stem = matched_stems[0]
                     preprocess_envi_zone(
-                        os.path.join(raw_dir, hdrs[0]),
-                        os.path.join(raw_dir, bins[0]),
+                        os.path.join(raw_dir, hdr_by_stem[stem]),
+                        os.path.join(raw_dir, bin_by_stem[stem]),
                         proc_dir,
                         crop_rows=args.crop_size,
                         crop_cols=args.crop_size,
@@ -354,6 +415,13 @@ def main() -> None:
     if staged_metas:
         manifest_path = os.path.join(args.staging_dir, "metadata", "flightlines_manifest.geojson")
         build_manifest_geojson(staged_metas, manifest_path)
+        for lib_candidate in (
+            os.path.join(args.data_root, "processed", "spectral_libraries", "endmembers_india.json"),
+            "platform/data_seed/endmembers_india.json",
+        ):
+            if os.path.exists(lib_candidate):
+                shutil.copy2(lib_candidate, os.path.join(args.staging_dir, "metadata", "endmembers_india.json"))
+                break
         logger.info("Staged %d real flightlines in %s", len(staged_metas), args.staging_dir)
     else:
         logger.warning("No flightlines were staged.")

@@ -16,10 +16,15 @@ export interface CopilotPromptConfig {
  */
 export function buildSystemPrompt(role: string): string {
   return `You are the BharatSpectral Remote Sensing Specialist, an authoritative edge-computing spectroscopy analyst.
-Your mandate is strictly zero-hallucination physical diagnostic advisory.
+Your mandate is strictly zero-hallucination physical diagnostic advisory tailored to the ${role.toUpperCase()} perspective.
 DO NOT use marketing fluff, promotional AI slogans, or generic filler.
-Cite the exact numerical telemetry values (NDRE, PRI, WBI, NDTI, MTCI, absorption depths, FCLS abundances, SAM match) provided in the context.
-Structure your response crisply with bullet points, actionable diagnostics, and exact biochemical implications for Indian agroecosystems.`;
+Cite the exact numerical telemetry values (NDRE, PRI, WBI, NDTI, MTCI, absorption depths, FCLS abundances, photometric shade, SAM matches) provided in the context.
+Physical scale anchors:
+- NDRE: <0.15 acute N deficit; 0.15-0.28 moderate; >=0.28 adequate canopy nitrogen.
+- WBI (R900/R970) & 970nm depth: WBI ~0.95-1.05 indicates normal canopy hydration; a 970nm continuum depth of 0.03-0.15 is physically normal (liquid water absorption at 970nm is inherently subtle compared to chlorophyll at 680nm) and does NOT contradict WBI ~0.98-1.05.
+- SWIR 2100nm (cellulose/lignin) & 2200nm (Al-OH clay): continuum depths <0.10 are weak, 0.10-0.35 moderate, >0.35 strong; cross-check against FCLS exposed_soil and dry_residue fractions.
+- Photometric Shade: unresolved canopy/topographic shadow, distinct from standing_water.
+Keep the response crisp and complete within 3-4 concise bullet sections (~250-350 words total) so every bullet ends cleanly.`;
 }
 
 export function buildUserPrompt(config: CopilotPromptConfig): string {
@@ -28,10 +33,15 @@ export function buildUserPrompt(config: CopilotPromptConfig): string {
   const cont = t.continuum_diagnostics;
   const sub = t.subpixel_abundances;
   const sam = t.sam_classification;
+  const shadePct = ((sub.shade_fraction || 0) * 100).toFixed(1);
+  const topCandidates = (sam.candidates || [])
+    .slice(0, 3)
+    .map((c) => `${c.label} (${c.confidence_pct}%, ${c.spectral_angle_rad} rad)`)
+    .join(" | ");
 
   return `Agro-Ecological Zone: ${t.coordinates.agro_ecological_zone}
 Coordinates: [${t.coordinates.latitude.toFixed(4)}°N, ${t.coordinates.longitude.toFixed(4)}°E]
-Sensor: ${t.sensor.name} (${t.sensor.total_bands} bands, ${t.sensor.ground_sampling_distance_m}m GSD)
+Sensor: ${t.sensor.name} (${t.sensor.valid_bands_used || t.sensor.total_bands}/${t.sensor.total_bands} valid bands, ${t.sensor.ground_sampling_distance_m}m GSD)
 
 TELEMETRY MEASUREMENTS:
 - Narrowband Indices:
@@ -46,14 +56,15 @@ TELEMETRY MEASUREMENTS:
   * Plant Water Absorption Depth (970nm): ${cont.water_depth_970nm}
   * Dry Cellulose/Lignin Depth (2100nm): ${cont.cellulose_depth_2100nm}
   * Clay Hydroxyl Smectite Depth (2200nm): ${cont.clay_hydroxyl_depth_2200nm}
-- Subpixel Fractional Abundances (FCLS):
+- Subpixel Fractional Abundances (FCLS Material Sum = 100%):
   * Healthy Canopy: ${(sub.healthy_crop_fraction * 100).toFixed(1)}%
   * Stressed Canopy: ${(sub.stressed_crop_fraction * 100).toFixed(1)}%
   * Exposed Soil: ${(sub.exposed_soil_fraction * 100).toFixed(1)}%
   * Dry Residue (Stubble): ${(sub.dry_residue_fraction * 100).toFixed(1)}%
   * Standing Water: ${(sub.standing_water_fraction * 100).toFixed(1)}%
+  * Photometric Shade (Shadow): ${shadePct}%
   * Inversion Residual RMSE: ${sub.reconstruction_rmse}
-- Spectral Angle Match: ${sam.top_match} (Confidence: ${sam.confidence_pct}%, Angle: ${sam.spectral_angle_rad} rad)
+- Spectral Angle Match: ${sam.top_match} (Confidence: ${sam.confidence_pct}%, Angle: ${sam.spectral_angle_rad} rad)${topCandidates ? `\n- Top 3 SAM Candidates: ${topCandidates}` : ""}
 
 ROLE PERSPECTIVE: ${config.role.toUpperCase()}
 USER QUERY: ${config.query || "Perform complete biochemical and physical parcel diagnosis."}`;
@@ -72,6 +83,9 @@ export function generateDeterministicAdvisory(config: CopilotPromptConfig): stri
 
   let advice = "";
 
+  const shadePct = ((s.shade_fraction || 0) * 100).toFixed(1);
+  const shadeNote = (s.shade_fraction || 0) >= 0.05 ? ` (Photometric shade: **${shadePct}%**)` : "";
+
   if (role === "farmer") {
     const nStatus = idx.ndre >= 0.28 ? "Adequate canopy nitrogen" : "Moderate to acute nitrogen deficiency";
     const waterStatus = idx.wbi >= 0.88 ? "Sufficient cellular hydration" : "Elevated moisture stress detected";
@@ -82,7 +96,7 @@ export function generateDeterministicAdvisory(config: CopilotPromptConfig): stri
     advice = `### 🌾 Farmer Operational Advisory
 - **Crop Health & Nitrogen:** ${nStatus}. NDRE is measured at **${idx.ndre}**, with Chlorophyll-a absorption depth at **${c.chlorophyll_depth_680nm}**.
 - **Hydration & Irrigation:** ${waterStatus} (WBI: **${idx.wbi}**, 970nm absorption: **${c.water_depth_970nm}**).
-- **Sub-Pixel Parcel Composition:** Ground contains **${(s.healthy_crop_fraction * 100).toFixed(1)}%** healthy canopy and **${(s.stressed_crop_fraction * 100).toFixed(1)}%** stressed vegetation.
+- **Sub-Pixel Parcel Composition:** Ground contains **${(s.healthy_crop_fraction * 100).toFixed(1)}%** healthy canopy and **${(s.stressed_crop_fraction * 100).toFixed(1)}%** stressed vegetation${shadeNote}.
 - **Stubble & Residue:** ${residueNotice}
 - **Actionable Step:** ${idx.ndre < 0.25 ? "Schedule top-dressing with urea/nano-nitrogen within 48-72 hours." : "Maintain scheduled irrigation rotation; no immediate emergency nitrogen application required."}`;
 
@@ -99,14 +113,14 @@ export function generateDeterministicAdvisory(config: CopilotPromptConfig): stri
 - **Red-Edge Dynamic:** Inflection wavelength localized at **${c.red_edge_inflection_nm} nm** (Baseline shift: **${c.red_edge_shift_nm > 0 ? "+" : ""}${c.red_edge_shift_nm} nm**). ${redEdgeShift}
 - **Chlorophyll Absorption Well:** 680nm band depth is **${c.chlorophyll_depth_680nm}** with total integration AUC of **${c.chlorophyll_auc}**.
 - **Soil Spectroscopy:** ${soilClay}
-- **Endmember Inversion Quality:** FCLS solved with residual RMSE of **${s.reconstruction_rmse}**. Top SAM library alignment: *${sam.top_match}* at **${sam.confidence_pct}%** confidence (${sam.spectral_angle_rad} rad).`;
+- **Endmember Inversion Quality:** FCLS solved with residual RMSE of **${s.reconstruction_rmse}**${shadeNote}. Top SAM library alignment: *${sam.top_match}* at **${sam.confidence_pct}%** confidence (${sam.spectral_angle_rad} rad).`;
 
   } else {
     // Admin / Policy
     const fireRisk = (s.dry_residue_fraction > 0.35 || idx.ndti > 0.18) ? "HIGH" : "LOW";
     advice = `### 🏛️ District Administration & Agro-Policy Audit
 - **Stubble Fire Hazard Index:** **${fireRisk}** (Combustible dry residue fraction: **${(s.dry_residue_fraction * 100).toFixed(1)}%**, NDTI: **${idx.ndti}**).
-- **Canopy Biomass Density:** Total photosynthetic cover is **${((s.healthy_crop_fraction + s.stressed_crop_fraction) * 100).toFixed(1)}%** across parcel footprint.
+- **Canopy Biomass Density:** Total photosynthetic cover is **${((s.healthy_crop_fraction + s.stressed_crop_fraction) * 100).toFixed(1)}%** across parcel footprint${shadeNote}.
 - **Sodic & Soil Vulnerability:** Exposed soil fraction is **${(s.exposed_soil_fraction * 100).toFixed(1)}%** with clay hydroxyl absorption depth of **${c.clay_hydroxyl_depth_2200nm}**.
 - **Policy Recommendation:** ${fireRisk === "HIGH" ? "Dispatch village-level agricultural surveillance squad to monitor in-situ stubble management machinery deployment." : "Standard seasonal monitoring protocol active."}`;
   }
@@ -188,7 +202,7 @@ export async function handleCopilotStream(
         const aiStream = await env.AI.run(model, {
           messages,
           stream: true,
-          max_tokens: 512,
+          max_tokens: 1024,
           temperature: 0.2, // Low temperature for factual precision
         });
 

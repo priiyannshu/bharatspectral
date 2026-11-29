@@ -4,6 +4,8 @@ import { computeContinuumRemoval, computeUpperConvexHull } from "../src/spectros
 import { projectOntoSimplex, solveFCLS, computeSubpixelAbundances } from "../src/spectroscopy/unmixing";
 import { computeSAMClassification } from "../src/spectroscopy/sam";
 import { isBandMasked, getValidBandIndices } from "../src/spectroscopy/masking";
+import { buildSystemPrompt, buildUserPrompt } from "../src/ai/copilot";
+import { latlonToCropPixel } from "../src/storage/r2_cube_reader";
 import worker from "../src/index";
 
 describe("Deterministic Spectroscopy Math Suite", () => {
@@ -515,5 +517,225 @@ describe("Cloudflare Worker API Routes", () => {
       mockCtx
     );
     expect(ov304.status).toBe(304);
+  });
+
+  it("Merges collapsed scene VCA with regional endmembers, supports geo_transform, and enriches Copilot prompt", async () => {
+    const wls = [460, 550, 640, 680, 720, 790, 850, 900, 970, 1660, 2100, 2200, 2330];
+    const bands = wls.length;
+    const rows = 4;
+    const cols = 4;
+    const healthySpec = [0.04, 0.08, 0.04, 0.03, 0.25, 0.50, 0.52, 0.50, 0.45, 0.25, 0.12, 0.14, 0.09];
+    const stressedSpec = [0.06, 0.10, 0.11, 0.10, 0.20, 0.34, 0.36, 0.35, 0.32, 0.28, 0.18, 0.20, 0.15];
+    const soilSpec = [0.07, 0.10, 0.14, 0.16, 0.18, 0.21, 0.23, 0.25, 0.26, 0.32, 0.33, 0.27, 0.28];
+    const residueSpec = [0.09, 0.13, 0.18, 0.20, 0.23, 0.26, 0.28, 0.30, 0.31, 0.35, 0.26, 0.28, 0.21];
+    const waterSpec = [0.05, 0.06, 0.04, 0.03, 0.02, 0.015, 0.012, 0.01, 0.008, 0.005, 0.004, 0.004, 0.004];
+
+    // Collapsed VCA containing ONLY stressed_crop
+    const collapsedVca = {
+      wavelengths: wls,
+      endmembers: [
+        { id: "vca_0", label: "Collapsed Stressed Only", category: "stressed_crop", reflectance: stressedSpec },
+      ],
+    };
+    const regionalLib = {
+      wavelengths: wls,
+      endmembers: {
+        green_healthy_canopy: { label: "Regional Healthy Canopy", category: "healthy_crop", reflectance: healthySpec },
+        stressed_crop: { label: "Regional Stressed Canopy", category: "stressed_crop", reflectance: stressedSpec },
+        black_cotton_soil: { label: "Regional Vertisol Soil", category: "exposed_soil", reflectance: soilSpec },
+        dry_crop_residue: { label: "Regional Dry Residue", category: "dry_residue", reflectance: residueSpec },
+        standing_water: { label: "Regional Standing Water", category: "standing_water", reflectance: waterSpec },
+      },
+    };
+
+    const bipBuf = new ArrayBuffer(rows * cols * bands * 2);
+    const view = new DataView(bipBuf);
+    for (let p = 0; p < rows * cols; p++) {
+      for (let b = 0; b < bands; b++) {
+        // Store healthySpec in pixel p=5 (row=1, col=1)
+        const src = p === 5 ? healthySpec : stressedSpec;
+        view.setUint16((p * bands + b) * 2, Math.round(src[b] * 10000), true);
+      }
+    }
+
+    const emitMeta = {
+      id: "emit_merged_zone",
+      name: "EMIT Merged Test",
+      sensor: "NASA EMIT",
+      platform: "ISS",
+      rows,
+      cols,
+      total_bands: bands,
+      gsd_m: 60.0,
+      wavelengths: wls,
+      bbox: [72.0, 22.0, 72.04, 22.04],
+      center: [72.015, 22.025],
+      geo_transform: [72.0, 0.01, 0.0, 22.04, 0.0, -0.01],
+      agro_zone: "Test Zone",
+      file: "flightlines/emit_merged_zone.bip.u16",
+      scale_factor: 10000,
+      nodata_uint16: 65535,
+    };
+
+    // Test affine geo_transform directly -> row=1, col=1 for (lat=22.025, lon=72.015)
+    const px = latlonToCropPixel(emitMeta as any, 22.025, 72.015);
+    expect(px.inBounds).toBe(true);
+    expect(px.row).toBe(1);
+    expect(px.col).toBe(1);
+
+    const mockBucket = {
+      async get(key: string, opts?: any) {
+        if (key === "flightlines/emit_merged_zone.meta.json") return { text: async () => JSON.stringify(emitMeta) };
+        if (key === "flightlines/emit_merged_zone.vca_endmembers.json") return { text: async () => JSON.stringify(collapsedVca) };
+        if (key === "metadata/endmembers_india.json") return { text: async () => JSON.stringify(regionalLib) };
+        if (key === "flightlines/emit_merged_zone.bip.u16") {
+          const off = opts?.range?.offset ?? 0;
+          const len = opts?.range?.length ?? bipBuf.byteLength;
+          return { arrayBuffer: async () => bipBuf.slice(off, off + len) };
+        }
+        return null;
+      },
+    };
+
+    const res = await worker.fetch(
+      new Request("http://localhost/api/spectrum?flightline_id=emit_merged_zone&lat=22.025&lon=72.015"),
+      { CUBES_BUCKET: mockBucket as any },
+      mockCtx
+    );
+    expect(res.status).toBe(200);
+    const payload = (await res.json()) as any;
+    // Regional fallback must supply healthy, soil, and residue curves + prevent 100% stressed collapse
+    expect(payload.spectral_curve.reference_curves.healthy.length).toBe(bands);
+    expect(payload.spectral_curve.reference_curves.soil.length).toBe(bands);
+    expect(payload.spectral_curve.reference_curves.residue.length).toBe(bands);
+    expect(payload.subpixel_abundances.healthy_crop_fraction).toBeGreaterThan(0.7);
+    expect(payload.sam_classification.top_match).toBe("Regional Healthy Canopy");
+
+    // Verify copilot prompt includes shade_fraction, valid_bands_used, and physical anchors
+    payload.subpixel_abundances.shade_fraction = 0.25;
+    const sys = buildSystemPrompt("agronomist");
+    const usr = buildUserPrompt({ role: "agronomist", telemetry: payload });
+    expect(sys).toContain("Photometric Shade");
+    expect(usr).toContain("Photometric Shade (Shadow): 25.0%");
+    expect(usr).toContain("Top 3 SAM Candidates:");
+  });
+
+  it("GET /api/tiles/:id/:mode/:z/:x/:y.png decodes DEFLATE EPSG:3857 COG via Range requests", async () => {
+    // Build a minimal 1-tile (256x256) DEFLATE-compressed EPSG:3857 COG aligned with XYZ (z=10, x=720, y=446)
+    const z = 10;
+    const x = 720;
+    const y = 446;
+    const halfWorld = 20037508.342789244;
+    const tileSpan = (2 * halfWorld) / Math.pow(2, z);
+    const originX = -halfWorld + x * tileSpan;
+    const originY = halfWorld - y * tileSpan;
+    const pxScale = tileSpan / 256;
+
+    const rgbaTile = new Uint8Array(256 * 256 * 4);
+    for (let i = 0; i < 256 * 256; i++) {
+      rgbaTile[i * 4] = 16;
+      rgbaTile[i * 4 + 1] = 185;
+      rgbaTile[i * 4 + 2] = 129;
+      rgbaTile[i * 4 + 3] = 255;
+    }
+    const cs = new CompressionStream("deflate");
+    const outP = new Response(cs.readable).arrayBuffer();
+    const w = cs.writable.getWriter();
+    await w.write(rgbaTile);
+    await w.close();
+    const compTile = new Uint8Array(await outP);
+
+    // Construct Classic Little-Endian TIFF with 12 tags
+    const numTags = 12;
+    const ifdOffset = 8;
+    const ifdSize = 2 + numTags * 12 + 4; // 150
+    const bpsOffset = ifdOffset + ifdSize; // 158 (8 bytes)
+    const scaleOffset = bpsOffset + 8; // 166 (24 bytes)
+    const tieOffset = scaleOffset + 24; // 190 (48 bytes)
+    const tileDataOffset = tieOffset + 48; // 238
+
+    const tiffBuf = new ArrayBuffer(tileDataOffset + compTile.byteLength);
+    const dv = new DataView(tiffBuf);
+    const bytes = new Uint8Array(tiffBuf);
+    bytes[0] = 0x49;
+    bytes[1] = 0x49;
+    dv.setUint16(2, 42, true);
+    dv.setUint32(4, ifdOffset, true);
+
+    dv.setUint16(ifdOffset, numTags, true);
+    const writeTag = (idx: number, tag: number, type: number, count: number, valOrOff: number) => {
+      const off = ifdOffset + 2 + idx * 12;
+      dv.setUint16(off, tag, true);
+      dv.setUint16(off + 2, type, true);
+      dv.setUint32(off + 4, count, true);
+      dv.setUint32(off + 8, valOrOff, true);
+    };
+    writeTag(0, 256, 4, 1, 256); // ImageWidth
+    writeTag(1, 257, 4, 1, 256); // ImageLength
+    writeTag(2, 258, 3, 4, bpsOffset); // BitsPerSample
+    writeTag(3, 259, 3, 1, 8); // Compression = DEFLATE
+    writeTag(4, 277, 3, 1, 4); // SamplesPerPixel
+    writeTag(5, 322, 4, 1, 256); // TileWidth
+    writeTag(6, 323, 4, 1, 256); // TileLength
+    writeTag(7, 324, 4, 1, tileDataOffset); // TileOffsets (1 inline LONG)
+    writeTag(8, 325, 4, 1, compTile.byteLength); // TileByteCounts (1 inline LONG)
+    writeTag(9, 284, 3, 1, 1); // PlanarConfiguration
+    writeTag(10, 33550, 12, 3, scaleOffset); // ModelPixelScaleTag
+    writeTag(11, 33922, 12, 6, tieOffset); // ModelTiepointTag
+    dv.setUint32(ifdOffset + 2 + numTags * 12, 0, true); // nextIfdOffset = 0
+
+    for (let i = 0; i < 4; i++) dv.setUint16(bpsOffset + i * 2, 8, true);
+    dv.setFloat64(scaleOffset, pxScale, true);
+    dv.setFloat64(scaleOffset + 8, pxScale, true);
+    dv.setFloat64(scaleOffset + 16, 0, true);
+    dv.setFloat64(tieOffset, 0, true);
+    dv.setFloat64(tieOffset + 8, 0, true);
+    dv.setFloat64(tieOffset + 16, 0, true);
+    dv.setFloat64(tieOffset + 24, originX, true);
+    dv.setFloat64(tieOffset + 32, originY, true);
+    dv.setFloat64(tieOffset + 40, 0, true);
+    bytes.set(compTile, tileDataOffset);
+
+    const mockBucket = {
+      async get(key: string, opts?: any) {
+        if (key === "cogs/cog_zone/rgb.cog.tif") {
+          const off = opts?.range?.offset ?? 0;
+          const len = opts?.range?.length ?? tiffBuf.byteLength;
+          const end = Math.min(tiffBuf.byteLength, off + len);
+          return {
+            httpEtag: '"cog-v1"',
+            arrayBuffer: async () => tiffBuf.slice(off, end),
+          };
+        }
+        return null;
+      },
+    };
+
+    const hitRes = await worker.fetch(
+      new Request(`http://localhost/api/tiles/cog_zone/rgb/${z}/${x}/${y}.png`),
+      { CUBES_BUCKET: mockBucket as any },
+      mockCtx
+    );
+    expect(hitRes.status).toBe(200);
+    expect(hitRes.headers.get("Content-Type")).toBe("image/png");
+    const pngBytes = new Uint8Array(await hitRes.arrayBuffer());
+    expect(Array.from(pngBytes.slice(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+
+    // Neighbor outside COG footprint still returns valid transparent PNG cleanly
+    const missRes = await worker.fetch(
+      new Request(`http://localhost/api/tiles/cog_zone/rgb/${z}/${x + 5}/${y}.png`),
+      { CUBES_BUCKET: mockBucket as any },
+      mockCtx
+    );
+    expect(missRes.status).toBe(200);
+    expect(missRes.headers.get("Content-Type")).toBe("image/png");
+
+    // Non-existent COG returns 404
+    const noCogRes = await worker.fetch(
+      new Request(`http://localhost/api/tiles/missing_zone/rgb/${z}/${x}/${y}.png`),
+      { CUBES_BUCKET: mockBucket as any },
+      mockCtx
+    );
+    expect(noCogRes.status).toBe(404);
   });
 });

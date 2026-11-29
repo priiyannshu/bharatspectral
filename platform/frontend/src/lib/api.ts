@@ -12,6 +12,10 @@ export function getOverlayImageUrl(flightlineId: string, mode: string): string {
   return `${API_BASE}/api/overlay/${encodeURIComponent(flightlineId)}/${encodeURIComponent(mode)}.png`;
 }
 
+export function getCogTileUrlTemplate(flightlineId: string, mode: string): string {
+  return `${API_BASE}/api/tiles/${encodeURIComponent(flightlineId)}/${encodeURIComponent(mode)}/{z}/{x}/{y}.png`;
+}
+
 export class ApiHttpError extends Error {
   status: number;
   constructor(message: string, status: number) {

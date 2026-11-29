@@ -88,7 +88,11 @@ class EarthdataSession(requests.Session):
     and strips them when redirected to S3/CloudFront pre-signed URLs.
     """
 
-    AUTH_HOSTS = ("urs.earthdata.nasa.gov", "data.ornldaac.earthdata.nasa.gov")
+    AUTH_HOSTS = (
+        "urs.earthdata.nasa.gov",
+        "data.ornldaac.earthdata.nasa.gov",
+        "data.lpdaac.earthdatacloud.nasa.gov",
+    )
 
     def __init__(self, token: Optional[str] = None, username: Optional[str] = None, password: Optional[str] = None):
         super().__init__()

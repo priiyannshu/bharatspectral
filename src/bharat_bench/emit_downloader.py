@@ -18,33 +18,68 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import requests
 
-from src.bharatspectral_mae.physics import compute_aam_valid_mask, infer_phenology_from_iso_date
+from src.data_ingestion.download_datasets import download_file_resumable, resolve_earthdata_session
+from src.gis_spectroscopy.wavelength_utils import get_valid_band_mask
 
 logger = logging.getLogger("BharatSpectral.EMIT")
+
+_PHENOLOGY_SEASONS = {"kharif": 0, "rabi": 1, "zaid": 2, "unknown": 3}
+
+
+def _infer_phenology_from_iso_date(date_str: Optional[str]) -> Tuple[int, float]:
+    """Maps an ISO timestamp or YYYY-MM-DD string to Indian crop season ID and normalized DOY."""
+    if not date_str:
+        return _PHENOLOGY_SEASONS["unknown"], 0.0
+    try:
+        clean = str(date_str).strip()
+        if len(clean) >= 8 and clean[:8].isdigit():
+            month, day = int(clean[4:6]), int(clean[6:8])
+        else:
+            parts = clean.split("T")[0].split("-")
+            month, day = int(parts[1]), int(parts[2])
+        doy = max(1, min(365, (month - 1) * 30 + day))
+        doy_norm = float(doy - 1) / 365.0
+        if 6 <= month <= 10:
+            season = _PHENOLOGY_SEASONS["rabi"] if (month == 10 and day >= 20) else _PHENOLOGY_SEASONS["kharif"]
+        elif month >= 11 or month <= 2 or (month == 3 and day <= 15):
+            season = _PHENOLOGY_SEASONS["rabi"]
+        else:
+            season = _PHENOLOGY_SEASONS["zaid"]
+        return season, doy_norm
+    except Exception:
+        return _PHENOLOGY_SEASONS["unknown"], 0.0
 
 CMR_GRANULES_URL = "https://cmr.earthdata.nasa.gov/search/granules.json"
 EMIT_L2A_RFL_CONCEPT_ID = "C2408750690-LPCLOUD"
 
 INDIA_EMIT_ZONES: Dict[str, Dict[str, object]] = {
     "gujarat_anand_emit": {
+        "name": "Gujarat Anand EMIT L2A Corridor (285-Band)",
         "bbox": [72.60, 22.30, 73.25, 22.85],
         "agro_zone": "Western Plains & Gujarat (Anand Intensive Cropping)",
-        "preferred_months": [1, 2, 10, 11],
+        "primary_diagnostic": "Cross-Sensor Canopy Nitrogen & Red-Edge (60m GSD)",
+        "preferred_months": [1, 2, 10, 11, 12],
     },
     "punjab_ludhiana_emit": {
+        "name": "Punjab Ludhiana EMIT L2A Stubble Corridor (285-Band)",
         "bbox": [75.50, 30.65, 76.15, 31.15],
         "agro_zone": "Trans-Gangetic Plain (Punjab Wheat-Rice Stubble Belt)",
-        "preferred_months": [10, 11, 2, 3],
+        "primary_diagnostic": "Wide-Swath Stubble Burning & Cellulose Residue (60m GSD)",
+        "preferred_months": [10, 11, 12, 2, 3],
     },
     "vidarbha_wardha_emit": {
+        "name": "Vidarbha Wardha EMIT L2A Vertisol Corridor (285-Band)",
         "bbox": [78.30, 20.45, 78.95, 21.05],
         "agro_zone": "Central Plateau & Black Cotton Soil (Vidarbha)",
-        "preferred_months": [9, 10, 11, 1],
+        "primary_diagnostic": "Smectite Clay Hydroxyl & Dryland Moisture (60m GSD)",
+        "preferred_months": [1, 2, 10, 11, 12],
     },
     "godavari_delta_emit": {
+        "name": "Godavari Delta EMIT L2A Wetland Corridor (285-Band)",
         "bbox": [81.65, 16.45, 82.35, 17.05],
         "agro_zone": "East Coast Plains & Godavari Delta Wetland",
-        "preferred_months": [1, 2, 10, 11],
+        "primary_diagnostic": "Deltaic Paddy Flooding & Coastal Moisture (60m GSD)",
+        "preferred_months": [1, 2, 3, 11, 12],
     },
 }
 
@@ -53,12 +88,14 @@ def search_emit_granules(
     bbox: List[float],
     max_results: int = 10,
     timeout: int = 30,
+    preferred_months: Optional[List[int]] = None,
+    max_cloud_cover: float = 35.0,
 ) -> List[Dict[str, object]]:
-    """Query NASA CMR for EMIT L2A reflectance (.nc) granules intersecting bbox."""
+    """Query NASA CMR for EMIT L2A reflectance (.nc) granules, prioritizing clear-sky & phenology match."""
     params = {
         "collection_concept_id": EMIT_L2A_RFL_CONCEPT_ID,
         "bounding_box": ",".join(str(x) for x in bbox),
-        "page_size": max_results,
+        "page_size": max(40, max_results),
         "sort_key": "-start_date",
     }
     resp = requests.get(CMR_GRANULES_URL, params=params, timeout=timeout)
@@ -73,62 +110,94 @@ def search_emit_granules(
                 rfl_url = href
                 break
         if rfl_url:
+            cloud_raw = e.get("cloud_cover")
+            try:
+                cloud_pct = float(cloud_raw) if cloud_raw is not None else 50.0
+            except (TypeError, ValueError):
+                cloud_pct = 50.0
+            ts = str(e.get("time_start", ""))
+            month = 0
+            if len(ts) >= 7 and ts[5:7].isdigit():
+                month = int(ts[5:7])
             results.append({
                 "id": e.get("title", e.get("id")),
-                "time_start": e.get("time_start", ""),
+                "time_start": ts,
                 "rfl_url": rfl_url,
                 "granule_size_mb": float(e.get("granule_size", 0.0)),
+                "cloud_cover": cloud_pct,
+                "month": month,
             })
-    return results
 
+    pref_set = set(preferred_months or [])
 
-class _EarthdataSession(requests.Session):
-    """Preserve Earthdata Bearer/Basic auth strictly across URS/LPCLOUD redirects."""
+    def _rank(item: Dict[str, object]) -> Tuple[int, int, float, str]:
+        cc = float(item.get("cloud_cover", 50.0))
+        clear_tier = 0 if cc <= max_cloud_cover else 1
+        phen_tier = 0 if (not pref_set or int(item.get("month", 0)) in pref_set) else 1
+        # Prioritize clear sky, then preferred crop month, then lowest cloud, then newest date
+        return (clear_tier, phen_tier, cc, "")
 
-    AUTH_HOSTS = {"urs.earthdata.nasa.gov", "data.lpdaac.earthdatacloud.nasa.gov"}
-
-    def rebuild_auth(self, prepared_request, response):
-        super().rebuild_auth(prepared_request, response)
-        headers = prepared_request.headers
-        url = prepared_request.url
-        from urllib.parse import urlparse
-
-        host = (urlparse(url).hostname or "").lower()
-        if host not in self.AUTH_HOSTS and not host.endswith(".earthdata.nasa.gov"):
-            headers.pop("Authorization", None)
-        else:
-            token = os.environ.get("EARTHDATA_TOKEN")
-            if token and "Authorization" not in headers:
-                headers["Authorization"] = f"Bearer {token}"
+    results.sort(key=_rank)
+    return results[:max_results]
 
 
 def download_emit_granule(url: str, dest_path: Path, timeout: int = 60) -> Path:
-    """Resumable download for EMIT NetCDF4 granule."""
+    """Resumable download for EMIT NetCDF4 granule using shared EarthdataSession."""
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     if dest_path.exists() and dest_path.stat().st_size > 1_000_000:
         return dest_path
-
-    part_path = dest_path.with_suffix(dest_path.suffix + ".part")
-    existing = part_path.stat().st_size if part_path.exists() else 0
-
-    sess = _EarthdataSession()
-    token = os.environ.get("EARTHDATA_TOKEN")
-    if token:
-        sess.headers.update({"Authorization": f"Bearer {token}"})
-
-    headers = {"Range": f"bytes={existing}-"} if existing > 0 else {}
-    with sess.get(url, headers=headers, stream=True, timeout=timeout, allow_redirects=True) as r:
-        if r.status_code == 416 and existing > 0:
-            part_path.replace(dest_path)
-            return dest_path
-        r.raise_for_status()
-        mode = "ab" if (existing > 0 and r.status_code == 206) else "wb"
-        with part_path.open(mode) as f:
-            for chunk in r.iter_content(chunk_size=1024 * 1024):
-                if chunk:
-                    f.write(chunk)
-    part_path.replace(dest_path)
+    sess = resolve_earthdata_session()
+    download_file_resumable(sess, url, str(dest_path), expected_sha256=None)
     return dest_path
+
+
+def _fit_geo_transform_from_grid(lats: np.ndarray, lons: np.ndarray) -> Tuple[List[float], List[List[float]], List[float]]:
+    """
+    Fits a 2D pixel-corner affine transform [lon0, dlon_dc, dlon_dr, lat0, dlat_dc, dlat_dr]
+    and computes outer corners_lonlat + bbox from EMIT 2D lat/lon grids.
+    """
+    h, w = lats.shape
+    step_r = max(1, h // 32)
+    step_c = max(1, w // 32)
+    rr, cc = np.meshgrid(np.arange(0, h, step_r), np.arange(0, w, step_c), indexing="ij")
+    sub_lat = lats[::step_r, ::step_c]
+    sub_lon = lons[::step_r, ::step_c]
+    good = np.isfinite(sub_lat) & np.isfinite(sub_lon)
+    if np.sum(good) < 4:
+        return [75.0, 0.0005, 0.0, 22.5, 0.0, -0.0005], [[75.0, 22.5], [75.1, 22.5], [75.1, 22.4], [75.0, 22.4]], [75.0, 22.4, 75.1, 22.5]
+
+    # Pixel centers sit at (col + 0.5, row + 0.5)
+    a_mat = np.column_stack([
+        np.ones(int(np.sum(good)), dtype=np.float64),
+        cc[good].astype(np.float64) + 0.5,
+        rr[good].astype(np.float64) + 0.5,
+    ])
+    lon_coef, *_ = np.linalg.lstsq(a_mat, sub_lon[good].astype(np.float64), rcond=None)
+    lat_coef, *_ = np.linalg.lstsq(a_mat, sub_lat[good].astype(np.float64), rcond=None)
+    geo_transform = [
+        float(lon_coef[0]),
+        float(lon_coef[1]),
+        float(lon_coef[2]),
+        float(lat_coef[0]),
+        float(lat_coef[1]),
+        float(lat_coef[2]),
+    ]
+
+    def _corner(c_val: float, r_val: float) -> List[float]:
+        lon_v = geo_transform[0] + geo_transform[1] * c_val + geo_transform[2] * r_val
+        lat_v = geo_transform[3] + geo_transform[4] * c_val + geo_transform[5] * r_val
+        return [round(float(lon_v), 6), round(float(lat_v), 6)]
+
+    corners_lonlat = [
+        _corner(0.0, 0.0),
+        _corner(float(w), 0.0),
+        _corner(float(w), float(h)),
+        _corner(0.0, float(h)),
+    ]
+    lons_c = [pt[0] for pt in corners_lonlat]
+    lats_c = [pt[1] for pt in corners_lonlat]
+    bbox = [min(lons_c), min(lats_c), max(lons_c), max(lats_c)]
+    return geo_transform, corners_lonlat, bbox
 
 
 def crop_emit_nc_to_bip_u16(
@@ -138,6 +207,8 @@ def crop_emit_nc_to_bip_u16(
     agro_zone: str,
     crop_size: int = 512,
     time_start: str = "",
+    zone_name: Optional[str] = None,
+    primary_diagnostic: Optional[str] = None,
 ) -> Path:
     """
     Read EMIT L2A NetCDF4 reflectance cube, select highest-validity window,
@@ -165,8 +236,9 @@ def crop_emit_nc_to_bip_u16(
             wls = np.round(np.linspace(381.0, 2493.0, bands), 2)
             good_wl = np.ones((bands,), dtype=bool)
 
-        valid_bands = good_wl & compute_aam_valid_mask(wls)
-        probe_band = int(np.where(valid_bands)[0][len(np.where(valid_bands)[0]) // 2])
+        valid_bands = good_wl & get_valid_band_mask(wls)
+        valid_band_indices = [int(i) for i in np.where(valid_bands)[0].tolist()]
+        probe_band = valid_band_indices[len(valid_band_indices) // 2] if valid_band_indices else bands // 2
         probe = np.asarray(refl_var[:, :, probe_band], dtype=np.float32)
         valid_mask_2d = np.isfinite(probe) & (probe > -0.05) & (probe <= 1.2)
 
@@ -185,30 +257,46 @@ def crop_emit_nc_to_bip_u16(
         bad_px = (~np.isfinite(sub)) | (sub < -0.5)
         any_bad = bad_px.any(axis=-1)
         sub_clamped = np.clip(np.nan_to_num(sub, nan=0.0), 0.0, 1.0)
-        u16 = np.round(sub_clamped * 10000.0).astype(np.uint16)
+        u16 = np.round(sub_clamped * 10000.0).astype("<u2")
         u16[:, :, ~valid_bands] = 65535
         u16[any_bad, :] = 65535
 
-        # Extract nominal center lat/lon if location group exists
+        # Extract georeferenced affine, corners_lonlat, bbox, and valid center pixel
         center_lat, center_lon = 22.5, 75.0
+        geo_transform = [75.0, 0.0005, 0.0, 22.5, 0.0, -0.0005]
+        corners_lonlat = [[75.0, 22.5], [75.1, 22.5], [75.1, 22.4], [75.0, 22.4]]
+        bbox = [75.0, 22.4, 75.1, 22.5]
         if "location" in ds.groups:
             loc = ds.groups["location"]
             if "lat" in loc.variables and "lon" in loc.variables:
                 lats = np.asarray(loc.variables["lat"][r0:r1, c0:c1], dtype=np.float64)
                 lons = np.asarray(loc.variables["lon"][r0:r1, c0:c1], dtype=np.float64)
-                center_lat = float(np.nanmedian(lats))
-                center_lon = float(np.nanmedian(lons))
+                geo_transform, corners_lonlat, bbox = _fit_geo_transform_from_grid(lats, lons)
+                valid_rc = np.argwhere(~any_bad & np.isfinite(lats) & np.isfinite(lons))
+                if len(valid_rc) > 0:
+                    mid_r, mid_c = ch / 2.0, cw / 2.0
+                    d2 = (valid_rc[:, 0] - mid_r) ** 2 + (valid_rc[:, 1] - mid_c) ** 2
+                    best_rc = valid_rc[int(np.argmin(d2))]
+                    center_lat = float(lats[best_rc[0], best_rc[1]])
+                    center_lon = float(lons[best_rc[0], best_rc[1]])
+                else:
+                    center_lat = float(np.nanmedian(lats))
+                    center_lon = float(np.nanmedian(lons))
 
     cube_path = out_dir / "cube.bip.u16"
     u16.tofile(str(cube_path))
 
-    season_id, doy_norm = infer_phenology_from_iso_date(time_start)
+    season_id, doy_norm = _infer_phenology_from_iso_date(time_start)
     meta = {
+        "id": zone_id,
         "zone_id": zone_id,
+        "name": zone_name or zone_id,
         "sensor": "NASA EMIT",
+        "platform": "ISS",
         "gsd_m": 60.0,
         "fwhm_nm": 7.4,
         "agro_zone": agro_zone,
+        "primary_diagnostic": primary_diagnostic or "Wide-Swath Surface Reflectance Spectroscopy (60m GSD)",
         "time_start": time_start,
         "season_id": season_id,
         "doy_norm": doy_norm,
@@ -220,9 +308,15 @@ def crop_emit_nc_to_bip_u16(
         "scale_factor": 10000.0,
         "nodata_uint16": 65535,
         "dtype": "uint16_le_bip",
+        "center": [round(center_lon, 6), round(center_lat, 6)],
         "center_latlon": [center_lat, center_lon],
+        "bbox": bbox,
+        "corners_lonlat": corners_lonlat,
+        "geo_transform": geo_transform,
         "wavelengths": [round(float(w), 2) for w in wls],
+        "valid_band_indices": valid_band_indices,
         "valid_band_mask": [bool(v) for v in valid_bands],
+        "source_nc": nc_path.name,
     }
     meta_path = out_dir / "cube.meta.json"
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -245,12 +339,24 @@ def main():
             logger.warning("Unknown EMIT zone: %s", zone)
             continue
         cfg = INDIA_EMIT_ZONES[zone]
-        granules = search_emit_granules(cfg["bbox"], max_results=5)
+        granules = search_emit_granules(
+            cfg["bbox"],
+            max_results=5,
+            preferred_months=cfg.get("preferred_months"),
+        )
         if not granules:
             logger.warning("No EMIT L2A granules found for %s", zone)
             continue
         chosen = granules[0]
-        logger.info("[%s] Found %d EMIT granules; top=%s (%.1f MB, %s)", zone, len(granules), chosen["id"], chosen["granule_size_mb"], chosen["time_start"])
+        logger.info(
+            "[%s] Found %d EMIT granules; top=%s (cloud=%.0f%%, %.1f MB, %s)",
+            zone,
+            len(granules),
+            chosen["id"],
+            chosen.get("cloud_cover", -1),
+            chosen["granule_size_mb"],
+            chosen["time_start"],
+        )
         if args.dry_run:
             continue
         nc_path = Path(args.raw_dir) / zone / f"{chosen['id']}.nc"
@@ -262,6 +368,8 @@ def main():
             agro_zone=str(cfg["agro_zone"]),
             crop_size=args.crop_size,
             time_start=str(chosen["time_start"]),
+            zone_name=str(cfg.get("name", zone)),
+            primary_diagnostic=str(cfg.get("primary_diagnostic", "")),
         )
 
 

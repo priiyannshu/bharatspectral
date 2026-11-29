@@ -4,11 +4,15 @@
 
 import { DiagnosticPayload, WorkerEnv } from "./types";
 import {
+  getBinaryCubeMeta,
   getEndmembersForFlightline,
   getFlightlinesManifest,
   getOverlayObject,
+  getReferenceEndmembers,
+  NormalizedEndmembersPayload,
   resolvePixelSpectrum,
 } from "./storage/r2_cube_reader";
+import { renderCogXyzTilePng } from "./storage/cog_tile_reader";
 import { ATMOSPHERIC_MASK_WINDOWS, getValidBandIndices } from "./spectroscopy/masking";
 import { computeNarrowbandIndices, getReflectanceAt } from "./spectroscopy/indices";
 import { computeContinuumRemoval } from "./spectroscopy/continuum";
@@ -59,6 +63,29 @@ function gridsMatch(a: number[], b: number[]): boolean {
     if (Math.abs(a[i] - b[i]) >= 0.1) return false;
   }
   return true;
+}
+
+function resampleEndmembersToGrid(
+  payload: NormalizedEndmembersPayload,
+  targetWavelengths: number[]
+): {
+  curves: Record<string, number[]>;
+  metadata: Record<string, { label?: string; category?: string }>;
+} {
+  const emWavelengths = payload.wavelengths || targetWavelengths;
+  const isIdentical = gridsMatch(emWavelengths, targetWavelengths);
+  const curves: Record<string, number[]> = {};
+  const metadata: Record<string, { label?: string; category?: string }> = {};
+
+  for (const [key, val] of Object.entries(payload.endmembers)) {
+    metadata[key] = { label: val.label, category: val.category };
+    if (isIdentical && val.reflectance.length === targetWavelengths.length) {
+      curves[key] = val.reflectance;
+    } else {
+      curves[key] = targetWavelengths.map((wl) => getReflectanceAt(emWavelengths, val.reflectance, wl));
+    }
+  }
+  return { curves, metadata };
 }
 
 export default {
@@ -145,7 +172,10 @@ export default {
         );
         const validBandIndices = cleanBandIndices.length >= 2 ? cleanBandIndices : baseValidIndices;
 
-        const endmembersData = await getEndmembersForFlightline(flId, env);
+        const [sceneEndmembers, regionalEndmembers] = await Promise.all([
+          getEndmembersForFlightline(flId, env),
+          getReferenceEndmembers(env),
+        ]);
 
         // 1. Narrowband Indices
         const narrowbandIndices = computeNarrowbandIndices(wavelengths, reflectance);
@@ -153,48 +183,74 @@ export default {
         // 2. Continuum Removal & Diagnostics (excluding AAM + BBL + corrupted raw bands)
         const continuumResult = computeContinuumRemoval(wavelengths, reflectance, validBandIndices, rawReflectance);
 
-        // 3. Resample reference/VCA endmembers across full wavelength array check
-        const emWavelengths: number[] = endmembersData.wavelengths || wavelengths;
-        const resampledEndmembers: { [key: string]: number[] } = {};
-        const endmemberMetadata: Record<string, { label?: string; category?: string }> = {};
-        const isIdenticalGrid = gridsMatch(emWavelengths, wavelengths);
+        // 3. Resample scene VCA & regional reference endmembers to sensor wavelengths
+        const resampledScene = resampleEndmembersToGrid(sceneEndmembers, wavelengths);
+        const resampledRegional = resampleEndmembersToGrid(regionalEndmembers, wavelengths);
 
-        for (const [key, val] of Object.entries(endmembersData.endmembers)) {
-          endmemberMetadata[key] = { label: val.label, category: val.category };
-          if (isIdenticalGrid && val.reflectance.length === wavelengths.length) {
-            resampledEndmembers[key] = val.reflectance;
-          } else {
-            resampledEndmembers[key] = wavelengths.map((wl) =>
-              getReflectanceAt(emWavelengths, val.reflectance, wl)
-            );
+        // Merge scene VCA with any missing core buckets from regional library (prevents single-class collapse)
+        const fclsEndmembers: Record<string, number[]> = { ...resampledScene.curves };
+        const fclsMeta: Record<string, { label?: string; category?: string }> = { ...resampledScene.metadata };
+        const presentBuckets = new Set<string>();
+        for (const [k, meta] of Object.entries(fclsMeta)) {
+          const b = classifyEndmemberBucket(k, meta?.label, meta?.category);
+          if (b) presentBuckets.add(b);
+        }
+
+        const coreBuckets = new Set(["healthy_crop", "stressed_crop", "exposed_soil", "dry_residue", "standing_water"]);
+        for (const [rk, rCurve] of Object.entries(resampledRegional.curves)) {
+          const rMeta = resampledRegional.metadata[rk];
+          const bucket = classifyEndmemberBucket(rk, rMeta?.label, rMeta?.category);
+          if (bucket && coreBuckets.has(bucket) && !presentBuckets.has(bucket)) {
+            const fillKey = rk in fclsEndmembers ? `ref_${rk}` : rk;
+            fclsEndmembers[fillKey] = rCurve;
+            fclsMeta[fillKey] = rMeta;
+            presentBuckets.add(bucket);
           }
         }
 
         // 4. Exact Active-Set FCLS Subpixel Abundances (with photometric shade)
         const subpixelAbundances = computeSubpixelAbundances(
           reflectance,
-          resampledEndmembers,
+          fclsEndmembers,
           validBandIndices,
-          endmemberMetadata,
+          fclsMeta,
           true
         );
 
-        // 5. SAM Classification
-        const refSignatures: ReferenceSignature[] = Object.entries(endmembersData.endmembers).map(([k, v]) => ({
-          id: k,
-          label: v.label,
-          reflectance: resampledEndmembers[k],
-        }));
-        const samClassification = computeSAMClassification(reflectance, refSignatures, validBandIndices);
-
-        // 6. Dynamic Reference Overlay Curves (healthy, soil, residue)
-        const referenceCurves: { healthy?: number[]; soil?: number[]; residue?: number[] } = {};
-        for (const [k, curve] of Object.entries(resampledEndmembers)) {
-          const bucket = classifyEndmemberBucket(k, endmemberMetadata[k]?.label, endmemberMetadata[k]?.category);
-          if (bucket === "healthy_crop" && !referenceCurves.healthy) referenceCurves.healthy = curve;
-          if (bucket === "exposed_soil" && !referenceCurves.soil) referenceCurves.soil = curve;
-          if (bucket === "dry_residue" && !referenceCurves.residue) referenceCurves.residue = curve;
+        // 5. SAM Classification (deduplicated labels across scene VCA + regional library)
+        const samRefs: ReferenceSignature[] = [];
+        const seenLabels = new Set<string>();
+        for (const [k, curve] of Object.entries(fclsEndmembers)) {
+          const label = fclsMeta[k]?.label || k;
+          if (!seenLabels.has(label)) {
+            seenLabels.add(label);
+            samRefs.push({ id: k, label, reflectance: curve });
+          }
         }
+        for (const [rk, curve] of Object.entries(resampledRegional.curves)) {
+          const label = resampledRegional.metadata[rk]?.label || rk;
+          if (!seenLabels.has(label)) {
+            seenLabels.add(label);
+            samRefs.push({ id: rk, label, reflectance: curve });
+          }
+        }
+        const samClassification = computeSAMClassification(reflectance, samRefs, validBandIndices);
+
+        // 6. Reference Overlay Curves (healthy, soil, residue) — prefer regional library so all 3 are always present
+        const referenceCurves: { healthy?: number[]; soil?: number[]; residue?: number[] } = {};
+        const assignRefOverlays = (
+          curves: Record<string, number[]>,
+          metaMap: Record<string, { label?: string; category?: string }>
+        ) => {
+          for (const [k, curve] of Object.entries(curves)) {
+            const bucket = classifyEndmemberBucket(k, metaMap[k]?.label, metaMap[k]?.category);
+            if (bucket === "healthy_crop" && !referenceCurves.healthy) referenceCurves.healthy = curve;
+            if (bucket === "exposed_soil" && !referenceCurves.soil) referenceCurves.soil = curve;
+            if (bucket === "dry_residue" && !referenceCurves.residue) referenceCurves.residue = curve;
+          }
+        };
+        assignRefOverlays(resampledRegional.curves, resampledRegional.metadata);
+        assignRefOverlays(resampledScene.curves, resampledScene.metadata);
 
         const payload: DiagnosticPayload = {
           sensor: {
@@ -285,6 +341,80 @@ export default {
         // Stream obj.body directly in production; fallback to arrayBuffer for simple test mocks
         const body = (obj as any).body ? (obj as any).body : await obj.arrayBuffer();
         return new Response(body, { status: 200, headers });
+      }
+
+      // 4b. Dynamic Cloud-Optimized GeoTIFF (COG) XYZ Tiles from R2 (/api/tiles/<flightline_id>/<mode>/<z>/<x>/<y>.png)
+      if (url.pathname.startsWith("/api/tiles/")) {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          return jsonResponse({ error: "Method not allowed" }, 405);
+        }
+        const suffix = url.pathname.slice("/api/tiles/".length);
+        const parts = suffix.split("/");
+        if (parts.length !== 5 || !parts[4].endsWith(".png")) {
+          return jsonResponse({ error: "Invalid XYZ tile path" }, 400);
+        }
+
+        let flId: string;
+        let mode: string;
+        try {
+          flId = decodeURIComponent(parts[0]);
+          mode = decodeURIComponent(parts[1]);
+        } catch {
+          return jsonResponse({ error: "Malformed tile URL encoding" }, 400);
+        }
+
+        if (!VALID_ID_REGEX.test(flId) || !new Set(["rgb", "cir", "ndre", "ndti"]).has(mode)) {
+          return jsonResponse({ error: "Invalid flightline ID or tile mode" }, 400);
+        }
+
+        const z = Number(parts[2]);
+        const x = Number(parts[3]);
+        const y = Number(parts[4].slice(0, -4));
+        if (
+          !Number.isInteger(z) ||
+          !Number.isInteger(x) ||
+          !Number.isInteger(y) ||
+          z < 0 ||
+          z > 20 ||
+          x < 0 ||
+          y < 0 ||
+          x >= Math.pow(2, z) ||
+          y >= Math.pow(2, z)
+        ) {
+          return jsonResponse({ error: "Invalid XYZ tile coordinates" }, 400);
+        }
+
+        const meta = await getBinaryCubeMeta(flId, env);
+        const cogKey = meta?.cogs?.[mode] || `cogs/${flId}/${mode}.cog.tif`;
+        const tileRes = await renderCogXyzTilePng(cogKey, z, x, y, env);
+        if (!tileRes) {
+          return jsonResponse({ error: "COG tile pyramid not found" }, 404);
+        }
+
+        const tileEtag = tileRes.etag ? `"${tileRes.etag.replace(/"/g, "")}:${z}:${x}:${y}"` : undefined;
+        const ifNoneMatch = request.headers.get("If-None-Match");
+        if (tileEtag && ifNoneMatch && ifNoneMatch === tileEtag) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: tileEtag,
+              "Cache-Control": "public, max-age=86400",
+              ...CORS_HEADERS,
+            },
+          });
+        }
+
+        const headers: Record<string, string> = {
+          "Content-Type": "image/png",
+          "Cache-Control": "public, max-age=86400",
+          "Content-Length": String(tileRes.png.byteLength),
+          ...CORS_HEADERS,
+        };
+        if (tileEtag) headers["ETag"] = tileEtag;
+        if (request.method === "HEAD") {
+          return new Response(null, { status: 200, headers });
+        }
+        return new Response(tileRes.png as unknown as BodyInit, { status: 200, headers });
       }
 
       // 5. Copilot Chat (SSE Stream)

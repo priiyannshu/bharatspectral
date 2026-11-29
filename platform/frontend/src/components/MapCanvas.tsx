@@ -7,7 +7,7 @@
 import React, { useEffect, useRef } from "react";
 import maplibregl, { Map as MapLibreMap, Marker } from "maplibre-gl";
 import { BandRenderingMode, BasemapMode, FlightlineFeature, FlightlinesManifest } from "../types/spectroscopy";
-import { getOverlayImageUrl } from "../lib/api";
+import { getCogTileUrlTemplate, getOverlayImageUrl } from "../lib/api";
 
 interface MapCanvasProps {
   manifest: FlightlinesManifest | null;
@@ -187,13 +187,97 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     }
   };
 
+  const probeCogAvailable = async (fl: FlightlineFeature, mode: BandRenderingMode): Promise<boolean> => {
+    const key = `cog:${fl.id}:${mode}`;
+    const cached = overlayStatusRef.current.get(key);
+    if (cached) return cached === "ok";
+
+    const z = fl.properties.tile_minzoom ?? 10;
+    const center = fl.properties.center || [78.0, 21.0];
+    const n = Math.pow(2, z);
+    const x = Math.max(0, Math.min(n - 1, Math.floor(((center[0] + 180) / 360) * n)));
+    const latRad = (center[1] * Math.PI) / 180;
+    const y = Math.max(
+      0,
+      Math.min(n - 1, Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n))
+    );
+    const url = getCogTileUrlTemplate(fl.id, mode)
+      .replace("{z}", String(z))
+      .replace("{x}", String(x))
+      .replace("{y}", String(y));
+    try {
+      const res = await fetch(url, { method: "HEAD" });
+      const status = res.ok ? "ok" : "missing";
+      overlayStatusRef.current.set(key, status);
+      return res.ok;
+    } catch {
+      overlayStatusRef.current.set(key, "missing");
+      return false;
+    }
+  };
+
   const syncRasterOverlays = async (map: MapLibreMap, data: FlightlinesManifest, mode: BandRenderingMode) => {
     let anyVisible = false;
 
     await Promise.all(
       data.features.map(async (fl) => {
+        const cogSrcId = `flightline-cog-${fl.id}`;
+        const cogLayerId = `flightline-cog-raster-${fl.id}`;
         const srcId = `flightline-img-${fl.id}`;
         const layerId = `flightline-raster-${fl.id}`;
+
+        // 1. Prefer full-corridor dynamic COG XYZ tiles when advertised and live
+        if (fl.properties.cogs && fl.properties.cogs[mode]) {
+          const cogOk = await probeCogAvailable(fl, mode);
+          if (!mapRef.current || !styleReadyRef.current || bandModeRef.current !== mode) {
+            return;
+          }
+          if (cogOk) {
+            anyVisible = true;
+            if (map.getLayer(layerId)) {
+              map.setLayoutProperty(layerId, "visibility", "none");
+            }
+            const tileUrl = getCogTileUrlTemplate(fl.id, mode);
+            const existingCog = map.getSource(cogSrcId) as maplibregl.RasterTileSource | undefined;
+            if (!existingCog) {
+              map.addSource(cogSrcId, {
+                type: "raster",
+                tiles: [tileUrl],
+                tileSize: 256,
+                minzoom: fl.properties.tile_minzoom ?? 8,
+                maxzoom: fl.properties.tile_maxzoom ?? 15,
+                bounds: fl.properties.tile_bounds || fl.properties.corridor_bbox || fl.properties.bbox,
+              });
+              map.addLayer(
+                {
+                  id: cogLayerId,
+                  type: "raster",
+                  source: cogSrcId,
+                  paint: {
+                    "raster-opacity": opacityRef.current,
+                    "raster-resampling": "nearest",
+                    "raster-fade-duration": 0,
+                  },
+                },
+                map.getLayer("flightlines-line") ? "flightlines-line" : undefined
+              );
+            } else {
+              if ((existingCog as any).setTiles) {
+                (existingCog as any).setTiles([tileUrl]);
+              }
+              if (map.getLayer(cogLayerId)) {
+                map.setLayoutProperty(cogLayerId, "visibility", "visible");
+              }
+            }
+            return;
+          }
+        }
+
+        if (map.getLayer(cogLayerId)) {
+          map.setLayoutProperty(cogLayerId, "visibility", "none");
+        }
+
+        // 2. Fallback: single-PNG ImageSource overlay for 1024x1024 spectral crop
         if (!fl.properties.overlays || !fl.properties.overlays[mode]) {
           if (map.getLayer(layerId)) {
             map.setLayoutProperty(layerId, "visibility", "none");
@@ -253,7 +337,40 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
   };
 
   const ensureCorridorLayers = (map: MapLibreMap, data: FlightlinesManifest) => {
-    const hasOverlayMeta = data.features.some((fl) => Boolean(fl.properties.overlays));
+    const hasOverlayMeta = data.features.some((fl) => Boolean(fl.properties.overlays || fl.properties.cogs));
+
+    const corridorFeatures = data.features
+      .filter((fl) => fl.properties.corridor_corners_lonlat && fl.properties.corridor_corners_lonlat.length === 4)
+      .map((fl) => {
+        const c = fl.properties.corridor_corners_lonlat!;
+        return {
+          type: "Feature",
+          id: `${fl.id}-corridor`,
+          geometry: { type: "Polygon", coordinates: [[c[0], c[1], c[2], c[3], c[0]]] },
+          properties: { id: fl.id, name: fl.properties.name },
+        };
+      });
+    const corridorGeoJson = { type: "FeatureCollection", features: corridorFeatures };
+
+    if (!map.getSource("corridor-extents-source")) {
+      map.addSource("corridor-extents-source", {
+        type: "geojson",
+        data: corridorGeoJson as any,
+      });
+      map.addLayer({
+        id: "corridor-extents-line",
+        type: "line",
+        source: "corridor-extents-source",
+        paint: {
+          "line-color": "#94a3b8",
+          "line-width": 1.25,
+          "line-dasharray": [4, 3],
+          "line-opacity": 0.65,
+        },
+      });
+    } else {
+      (map.getSource("corridor-extents-source") as maplibregl.GeoJSONSource).setData(corridorGeoJson as any);
+    }
 
     if (!map.getSource("flightlines-source")) {
       map.addSource("flightlines-source", {
@@ -444,11 +561,12 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     let anyVisible = false;
     if (manifest) {
       for (const fl of manifest.features) {
-        const layerId = `flightline-raster-${fl.id}`;
-        if (map.getLayer(layerId)) {
-          map.setPaintProperty(layerId, "raster-opacity", opacity);
-          if (map.getLayoutProperty(layerId, "visibility") !== "none") {
-            anyVisible = true;
+        for (const layerId of [`flightline-cog-raster-${fl.id}`, `flightline-raster-${fl.id}`]) {
+          if (map.getLayer(layerId)) {
+            map.setPaintProperty(layerId, "raster-opacity", opacity);
+            if (map.getLayoutProperty(layerId, "visibility") !== "none") {
+              anyVisible = true;
+            }
           }
         }
       }

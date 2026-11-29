@@ -19,11 +19,23 @@ import json
 import logging
 import os
 import shutil
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from PIL import Image
 
+from src.bharat_bench.emit_downloader import (
+    INDIA_EMIT_ZONES,
+    crop_emit_nc_to_bip_u16,
+)
+from src.data_ingestion.cog_builder import (
+    apply_colormap as _apply_colormap,
+    build_emit_corridor_cogs,
+    build_envi_corridor_cogs,
+    compute_mode_rgba_dict,
+    stretch_channel as _stretch_channel,
+)
 from src.data_ingestion.download_datasets import ZONE_SEARCH_SPECS
 from src.data_ingestion.preprocess_cubes import (
     UINT16_NODATA,
@@ -42,36 +54,6 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger("BharatSpectral.R2Packager")
 
 
-def _stretch_channel(arr: np.ndarray, valid_mask: np.ndarray, p_low: float = 2.0, p_high: float = 98.0) -> np.ndarray:
-    """Applies 2-98% percentile stretch over valid pixels to uint8 [0, 255]."""
-    out = np.zeros(arr.shape, dtype=np.uint8)
-    valid_vals = arr[valid_mask]
-    if valid_vals.size == 0:
-        return out
-    lo = float(np.percentile(valid_vals, p_low))
-    hi = float(np.percentile(valid_vals, p_high))
-    if hi - lo < 1e-6:
-        hi = lo + 1e-3
-    scaled = np.clip((arr - lo) / (hi - lo), 0.0, 1.0) * 255.0
-    out[valid_mask] = scaled[valid_mask].astype(np.uint8)
-    return out
-
-
-def _apply_colormap(index_arr: np.ndarray, valid_mask: np.ndarray, stops: List[Tuple[float, Tuple[int, int, int]]], vmin: float, vmax: float) -> np.ndarray:
-    """Maps a scalar 2D array to RGB uint8 using piecewise-linear color stops."""
-    h, w = index_arr.shape
-    rgb = np.zeros((h, w, 3), dtype=np.uint8)
-    t = np.clip((index_arr - vmin) / max(1e-6, vmax - vmin), 0.0, 1.0)
-
-    positions = np.array([s[0] for s in stops], dtype=np.float64)
-    colors = np.array([s[1] for s in stops], dtype=np.float64)
-
-    for c_idx in range(3):
-        rgb[:, :, c_idx] = np.interp(t, positions, colors[:, c_idx]).astype(np.uint8)
-    rgb[~valid_mask] = 0
-    return rgb
-
-
 def generate_overlay_pngs(bip_path: str, meta: Dict[str, Any], overlay_dir: str) -> List[str]:
     """Generates transparent RGBA PNG overlays (rgb, cir, ndre, ndti) from a uint16 BIP cube."""
     os.makedirs(overlay_dir, exist_ok=True)
@@ -86,7 +68,6 @@ def generate_overlay_pngs(bip_path: str, meta: Dict[str, Any], overlay_dir: str)
     valid_bands = meta.get("valid_band_indices") or list(range(bands))
     check_bands = sorted({int(valid_bands[int(f * (len(valid_bands) - 1))]) for f in (0.1, 0.3, 0.5, 0.7, 0.9)})
     valid_mask = np.all(mm[:, :, check_bands] != nodata_u16, axis=-1)
-    alpha = np.where(valid_mask, 255, 0).astype(np.uint8)
 
     def band_at(target_nm: float) -> np.ndarray:
         if wls.size == 0:
@@ -114,71 +95,25 @@ def generate_overlay_pngs(bip_path: str, meta: Dict[str, Any], overlay_dir: str)
         arr[~valid_mask] = 0.0
         return arr
 
-    # Needed narrowbands
-    r460 = band_at(460.0)
-    r550 = band_at(550.0)
-    r640 = band_at(640.0)
-    r720 = band_at(720.0)
-    r790 = band_at(790.0)
-    r850 = band_at(850.0)
-    r1660 = band_at(1660.0)
-    r2330 = band_at(2330.0)
+    band_dict = {
+        "460": band_at(460.0),
+        "550": band_at(550.0),
+        "640": band_at(640.0),
+        "720": band_at(720.0),
+        "790": band_at(790.0),
+        "850": band_at(850.0),
+        "1660": band_at(1660.0),
+        "2330": band_at(2330.0),
+    }
+    del mm
 
+    rgba_modes = compute_mode_rgba_dict(band_dict, valid_mask)
     created: List[str] = []
-
-    def save_rgba(name: str, rgb_u8: np.ndarray) -> None:
-        rgba = np.dstack([rgb_u8, alpha])
-        out_path = os.path.join(overlay_dir, f"{name}.png")
+    for mode_name, rgba in rgba_modes.items():
+        out_path = os.path.join(overlay_dir, f"{mode_name}.png")
         Image.fromarray(rgba, mode="RGBA").save(out_path, optimize=True)
         created.append(out_path)
 
-    # 1. True Color RGB
-    rgb_img = np.stack(
-        [
-            _stretch_channel(r640, valid_mask),
-            _stretch_channel(r550, valid_mask),
-            _stretch_channel(r460, valid_mask),
-        ],
-        axis=-1,
-    )
-    save_rgba("rgb", rgb_img)
-
-    # 2. False Color CIR (NIR / Red / Green)
-    cir_img = np.stack(
-        [
-            _stretch_channel(r850, valid_mask),
-            _stretch_channel(r640, valid_mask),
-            _stretch_channel(r550, valid_mask),
-        ],
-        axis=-1,
-    )
-    save_rgba("cir", cir_img)
-
-    # 3. NDRE Canopy Nitrogen: (R790 - R720) / (R790 + R720)
-    ndre_sum = r790 + r720
-    ndre_denom = np.where(np.abs(ndre_sum) > 1e-3, ndre_sum, 1.0)
-    ndre = np.where(valid_mask & (np.abs(ndre_sum) > 1e-3), np.clip((r790 - r720) / ndre_denom, -1.0, 1.0), 0.0)
-    ndre_stops = [
-        (0.0, (127, 29, 29)),    # Bare / severe stress (dark red)
-        (0.35, (234, 179, 8)),   # Sparse / moderate (amber)
-        (0.65, (34, 197, 94)),   # Healthy canopy (green)
-        (1.0, (6, 95, 70)),      # Dense high-nitrogen canopy (emerald)
-    ]
-    save_rgba("ndre", _apply_colormap(ndre, valid_mask, ndre_stops, vmin=-0.05, vmax=0.55))
-
-    # 4. NDTI Residue / Tillage: (R1660 - R2330) / (R1660 + R2330)
-    ndti_sum = r1660 + r2330
-    ndti_denom = np.where(np.abs(ndti_sum) > 1e-3, ndti_sum, 1.0)
-    ndti = np.where(valid_mask & (np.abs(ndti_sum) > 1e-3), np.clip((r1660 - r2330) / ndti_denom, -1.0, 1.0), 0.0)
-    ndti_stops = [
-        (0.0, (30, 58, 138)),    # Water / moist dark soil
-        (0.45, (120, 53, 15)),   # Bare soil
-        (0.75, (245, 158, 11)),  # Moderate crop residue
-        (1.0, (254, 240, 138)),  # High dry combustible stubble
-    ]
-    save_rgba("ndti", _apply_colormap(ndti, valid_mask, ndti_stops, vmin=-0.1, vmax=0.45))
-
-    del mm
     logger.info("Generated %d overlay PNGs in %s", len(created), overlay_dir)
     return created
 
@@ -214,10 +149,11 @@ def extract_scene_endmembers_vca(
     inliers = spectra[clean_max < 0.85]
     vca_pool = inliers if len(inliers) >= max(n_endmembers, int(0.80 * len(spectra))) else spectra
 
-    # Run VCA strictly on clean atmospheric bands, then recover full-band signatures
-    extracted_clean, indices = vertex_component_analysis(vca_pool[:, valid_bands], n_endmembers=n_endmembers)
+    # Run VCA over an expanded candidate pool on clean bands, then select bucket-diverse endmembers
+    n_candidates = min(len(vca_pool), max(n_endmembers, n_endmembers * 3))
+    extracted_clean, indices = vertex_component_analysis(vca_pool[:, valid_bands], n_endmembers=n_candidates)
     del extracted_clean
-    full_endmembers = vca_pool[indices, :]
+    cand_endmembers = vca_pool[indices, :]
 
     # Resample reference library to sensor wavelengths for SAM labeling
     loaded_wls, raw_lib = load_endmember_library_with_wavelengths()
@@ -227,37 +163,119 @@ def extract_scene_endmembers_vca(
         r_arr = np.asarray(ref["reflectance"], dtype=np.float64)
         if len(r_arr) != len(wls) or len(lib_wls) != len(wls) or not np.allclose(lib_wls, wls, atol=0.1):
             r_arr = resample_spectrum(lib_wls, r_arr, wls)
-        resampled_lib.append({"id": ref["id"], "label": ref["label"], "reflectance": r_arr})
+        resampled_lib.append({"id": ref["id"], "label": ref["label"], "category": ref.get("category"), "reflectance": r_arr})
 
-    labeled = label_endmembers_with_sam(full_endmembers, resampled_lib, valid_band_indices=valid_bands)
-    for item in labeled:
-        em_id = f"vca_{item['endmember_index']}"
+    labeled_all = label_endmembers_with_sam(cand_endmembers, resampled_lib, valid_band_indices=valid_bands)
+    for item in labeled_all:
+        item["category"] = classify_endmember_bucket(item.get("id", ""), label=item["top_match"])
+
+    # Phase 1: pick tightest-angle representative per distinct material bucket
+    selected_idx: List[int] = []
+    seen_buckets = set()
+    sorted_by_angle = sorted(range(len(labeled_all)), key=lambda i: float(labeled_all[i]["spectral_angle_rad"]))
+    for i in sorted_by_angle:
+        cat = labeled_all[i].get("category")
+        if cat and cat not in seen_buckets:
+            seen_buckets.add(cat)
+            selected_idx.append(i)
+            if len(selected_idx) >= n_endmembers:
+                break
+
+    # Phase 2: fill any remaining slots by max-min spectral angle separation from chosen endmembers
+    if len(selected_idx) < min(n_endmembers, len(labeled_all)):
+        vb = valid_bands if len(valid_bands) > 0 else np.arange(cand_endmembers.shape[1])
+        cand_norms = np.linalg.norm(cand_endmembers[:, vb], axis=1, keepdims=True)
+        cand_norms = np.where(cand_norms > 1e-8, cand_norms, 1.0)
+        cand_unit = cand_endmembers[:, vb] / cand_norms
+
+        while len(selected_idx) < min(n_endmembers, len(labeled_all)):
+            best_i = -1
+            best_min_angle = -1.0
+            for i in range(len(labeled_all)):
+                if i in selected_idx:
+                    continue
+                if not selected_idx:
+                    best_i = i
+                    break
+                dots = np.clip(cand_unit[selected_idx] @ cand_unit[i], -1.0, 1.0)
+                min_ang = float(np.min(np.arccos(dots)))
+                if min_ang > best_min_angle:
+                    best_min_angle = min_ang
+                    best_i = i
+            if best_i == -1:
+                break
+            selected_idx.append(best_i)
+
+    labeled: List[Dict[str, Any]] = []
+    for new_i, orig_i in enumerate(selected_idx):
+        item = dict(labeled_all[orig_i])
+        em_id = f"vca_{new_i}"
+        item["endmember_index"] = new_i
         item["id"] = em_id
         item["label"] = item["top_match"]
-        item["category"] = classify_endmember_bucket(em_id, label=item["top_match"])
+        labeled.append(item)
     return labeled
+
+
+def _resolve_zone_defaults(zone_id: str, meta: Dict[str, Any]) -> Dict[str, Any]:
+    """Resolves sensor/zone metadata defaults for AVIRIS-NG or NASA EMIT corridors."""
+    if zone_id in INDIA_EMIT_ZONES or str(meta.get("sensor", "")).upper().startswith("NASA EMIT"):
+        spec = INDIA_EMIT_ZONES.get(zone_id, {})
+        return {
+            "name": str(meta.get("name") or spec.get("name") or zone_id),
+            "sensor": "NASA EMIT",
+            "platform": "ISS",
+            "agro_zone": str(meta.get("agro_zone") or spec.get("agro_zone") or "Indian Agroecosystem"),
+            "primary_diagnostic": str(
+                meta.get("primary_diagnostic") or spec.get("primary_diagnostic") or "Wide-Swath Hyperspectral (60m GSD)"
+            ),
+            "data_source": "NASA LP DAAC EMIT L2A Reflectance",
+        }
+
+    spec = ZONE_SEARCH_SPECS.get(zone_id, {})
+    return {
+        "name": str(spec.get("name") or meta.get("name") or zone_id),
+        "sensor": "AVIRIS-NG India",
+        "platform": "Airborne",
+        "agro_zone": str(spec.get("agro_zone") or meta.get("agro_zone") or "Indian Agroecosystem"),
+        "primary_diagnostic": str(
+            spec.get("primary_diagnostic") or meta.get("primary_diagnostic") or "Surface Reflectance Spectroscopy"
+        ),
+        "data_source": "NASA ORNL DAAC AVIRIS-NG L2 Reflectance",
+    }
 
 
 def stage_zone_for_r2(
     zone_id: str,
     processed_cube_dir: str,
     staging_dir: str,
+    raw_hdr_path: Optional[str] = None,
+    raw_bin_path: Optional[str] = None,
+    raw_nc_path: Optional[str] = None,
+    build_cogs: bool = False,
 ) -> Dict[str, Any]:
-    """Stages binary cube, metadata, overlays, and VCA endmembers for a single zone."""
+    """Stages binary cube, metadata, overlays, VCA endmembers, and optional full-corridor COGs."""
     bip_src = os.path.join(processed_cube_dir, "cube.bip.u16")
     meta_src = os.path.join(processed_cube_dir, "cube.meta.json")
     with open(meta_src, "r", encoding="utf-8") as f:
         meta = json.load(f)
 
-    zone_spec = ZONE_SEARCH_SPECS.get(zone_id, {})
+    # Normalize EMIT valid_band_mask -> valid_band_indices if needed
+    if "valid_band_indices" not in meta and isinstance(meta.get("valid_band_mask"), list):
+        meta["valid_band_indices"] = [int(i) for i, ok in enumerate(meta["valid_band_mask"]) if ok]
+    if "center" not in meta and isinstance(meta.get("center_latlon"), list) and len(meta["center_latlon"]) == 2:
+        meta["center"] = [round(float(meta["center_latlon"][1]), 6), round(float(meta["center_latlon"][0]), 6)]
+
+    defaults = _resolve_zone_defaults(zone_id, meta)
     meta.update(
         {
             "id": zone_id,
-            "name": zone_spec.get("name", zone_id),
-            "sensor": "AVIRIS-NG India",
-            "platform": "Airborne",
-            "agro_zone": zone_spec.get("agro_zone", "Indian Agroecosystem"),
-            "primary_diagnostic": zone_spec.get("primary_diagnostic", "Surface Reflectance Spectroscopy"),
+            "name": defaults["name"],
+            "sensor": defaults["sensor"],
+            "platform": defaults["platform"],
+            "agro_zone": defaults["agro_zone"],
+            "primary_diagnostic": defaults["primary_diagnostic"],
+            "data_source": defaults["data_source"],
             "file": f"flightlines/{zone_id}.bip.u16",
             "meta_file": f"flightlines/{zone_id}.meta.json",
             "overlays": {
@@ -271,19 +289,37 @@ def stage_zone_for_r2(
 
     fl_out_dir = os.path.join(staging_dir, "flightlines")
     ov_out_dir = os.path.join(staging_dir, "overlays", zone_id)
+    cog_out_dir = os.path.join(staging_dir, "cogs", zone_id)
     os.makedirs(fl_out_dir, exist_ok=True)
 
     bip_dst = os.path.join(fl_out_dir, f"{zone_id}.bip.u16")
     meta_dst = os.path.join(fl_out_dir, f"{zone_id}.meta.json")
     if os.path.abspath(bip_src) != os.path.abspath(bip_dst):
-        if os.path.exists(bip_dst):
-            os.remove(bip_dst)
-        try:
-            os.link(bip_src, bip_dst)
-        except (OSError, AttributeError):
-            shutil.copy2(bip_src, bip_dst)
+        same_inode = os.path.exists(bip_dst) and os.stat(bip_src).st_ino == os.stat(bip_dst).st_ino
+        if not same_inode:
+            if os.path.exists(bip_dst):
+                os.remove(bip_dst)
+            try:
+                os.link(bip_src, bip_dst)
+            except (OSError, AttributeError):
+                shutil.copy2(bip_src, bip_dst)
 
     generate_overlay_pngs(bip_dst, meta, ov_out_dir)
+
+    if build_cogs:
+        cog_info: Optional[Dict[str, Any]] = None
+        if raw_hdr_path and raw_bin_path and os.path.exists(raw_hdr_path) and os.path.exists(raw_bin_path):
+            cog_info = build_envi_corridor_cogs(raw_hdr_path, raw_bin_path, cog_out_dir, z_min=10, z_max=15)
+        elif raw_nc_path and os.path.exists(raw_nc_path):
+            cog_info = build_emit_corridor_cogs(raw_nc_path, cog_out_dir, z_min=8, z_max=12)
+
+        if cog_info:
+            meta["cogs"] = {mode: f"cogs/{zone_id}/{mode}.cog.tif" for mode in cog_info["cog_paths"].keys()}
+            meta["tile_minzoom"] = cog_info["tile_minzoom"]
+            meta["tile_maxzoom"] = cog_info["tile_maxzoom"]
+            meta["tile_bounds"] = cog_info["tile_bounds"]
+            meta["corridor_bbox"] = cog_info["corridor_bbox"]
+            meta["corridor_corners_lonlat"] = cog_info["corridor_corners_lonlat"]
 
     vca_endmembers = extract_scene_endmembers_vca(bip_dst, meta)
     meta["scene_vca_endmembers"] = [
@@ -335,37 +371,46 @@ def build_manifest_geojson(zone_metas: List[Dict[str, Any]], out_path: str) -> D
                 [min_lon, min_lat],
             ])
 
+        props: Dict[str, Any] = {
+            "id": meta["id"],
+            "name": meta["name"],
+            "sensor": meta["sensor"],
+            "platform": meta["platform"],
+            "total_bands": meta["total_bands"],
+            "gsd_m": meta["gsd_m"],
+            "wavelength_range_nm": [meta["wavelengths"][0], meta["wavelengths"][-1]],
+            "center": meta["center"],
+            "bbox": meta["bbox"],
+            "corners_lonlat": meta.get("corners_lonlat", []),
+            "rows": meta["rows"],
+            "cols": meta["cols"],
+            "agro_zone": meta["agro_zone"],
+            "primary_diagnostic": meta["primary_diagnostic"],
+            "file": meta["file"],
+            "meta_file": meta["meta_file"],
+            "overlays": meta["overlays"],
+            "data_source": meta.get("data_source", "NASA ORNL DAAC AVIRIS-NG L2 Reflectance"),
+        }
+        if meta.get("cogs"):
+            props["cogs"] = meta["cogs"]
+            props["tile_minzoom"] = meta.get("tile_minzoom")
+            props["tile_maxzoom"] = meta.get("tile_maxzoom")
+            props["tile_bounds"] = meta.get("tile_bounds")
+            props["corridor_bbox"] = meta.get("corridor_bbox")
+            props["corridor_corners_lonlat"] = meta.get("corridor_corners_lonlat")
+
         features.append(
             {
                 "type": "Feature",
                 "id": meta["id"],
                 "geometry": {"type": "Polygon", "coordinates": [ring]},
-                "properties": {
-                    "id": meta["id"],
-                    "name": meta["name"],
-                    "sensor": meta["sensor"],
-                    "platform": meta["platform"],
-                    "total_bands": meta["total_bands"],
-                    "gsd_m": meta["gsd_m"],
-                    "wavelength_range_nm": [meta["wavelengths"][0], meta["wavelengths"][-1]],
-                    "center": meta["center"],
-                    "bbox": meta["bbox"],
-                    "corners_lonlat": meta.get("corners_lonlat", []),
-                    "rows": meta["rows"],
-                    "cols": meta["cols"],
-                    "agro_zone": meta["agro_zone"],
-                    "primary_diagnostic": meta["primary_diagnostic"],
-                    "file": meta["file"],
-                    "meta_file": meta["meta_file"],
-                    "overlays": meta["overlays"],
-                    "data_source": "NASA ORNL DAAC AVIRIS-NG L2 Reflectance",
-                },
+                "properties": props,
             }
         )
 
     manifest = {
         "type": "FeatureCollection",
-        "description": "BharatSpectral Real AVIRIS-NG India Hyperspectral Flightlines Manifest",
+        "description": "BharatSpectral Real AVIRIS-NG & EMIT India Hyperspectral Flightlines Manifest",
         "total_flightlines": len(features),
         "features": features,
     }
@@ -375,42 +420,94 @@ def build_manifest_geojson(zone_metas: List[Dict[str, Any]], out_path: str) -> D
     return manifest
 
 
+def _find_envi_pair(raw_dir: str) -> Tuple[Optional[str], Optional[str]]:
+    if not os.path.isdir(raw_dir):
+        return None, None
+    files = os.listdir(raw_dir)
+    hdr_by_stem = {os.path.splitext(f)[0]: f for f in files if f.endswith(".hdr")}
+    bin_by_stem = {os.path.splitext(f)[0]: f for f in files if f.endswith(".bin")}
+    matched_stems = sorted(set(hdr_by_stem.keys()) & set(bin_by_stem.keys()))
+    if not matched_stems:
+        return None, None
+    stem = matched_stems[0]
+    return os.path.join(raw_dir, hdr_by_stem[stem]), os.path.join(raw_dir, bin_by_stem[stem])
+
+
+def _find_emit_nc(raw_dir: str) -> Optional[str]:
+    if not os.path.isdir(raw_dir):
+        return None
+    nc_files = sorted(f for f in os.listdir(raw_dir) if f.endswith(".nc"))
+    return os.path.join(raw_dir, nc_files[0]) if nc_files else None
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Package preprocessed real HSI cubes for Cloudflare R2")
+    parser = argparse.ArgumentParser(description="Package preprocessed real AVIRIS-NG & EMIT cubes for Cloudflare R2")
     parser.add_argument("--data-root", default="data", help="Root data directory (default: data)")
     parser.add_argument("--staging-dir", default="outputs/r2_staging", help="R2 staging output directory")
-    parser.add_argument("--crop-size", type=int, default=1024, help="Crop size if preprocessing raw ENVI cubes")
+    parser.add_argument("--crop-size", type=int, default=1024, help="Crop size for AVIRIS-NG ENVI cubes")
+    parser.add_argument("--emit-crop-size", type=int, default=512, help="Crop size for NASA EMIT .nc cubes")
+    parser.add_argument("--include-emit", action="store_true", help="Include NASA EMIT L2A zones if raw/processed data exists")
+    parser.add_argument("--build-cogs", action="store_true", help="Build full-corridor EPSG:3857 RGBA COGs for XYZ tiles")
     parser.add_argument("--zones", nargs="*", default=None, help="Specific zone IDs to package (default: auto-discover)")
     args = parser.parse_args()
 
-    zones = args.zones or list(ZONE_SEARCH_SPECS.keys())
+    default_zones = list(ZONE_SEARCH_SPECS.keys())
+    if args.include_emit:
+        default_zones.extend(list(INDIA_EMIT_ZONES.keys()))
+    zones = args.zones or default_zones
     staged_metas: List[Dict[str, Any]] = []
 
     for zone_id in zones:
-        proc_dir = os.path.join(args.data_root, "processed", "cubes", zone_id)
-        if not os.path.exists(os.path.join(proc_dir, "cube.bip.u16")):
-            # Auto-preprocess if raw .hdr + .bin pair with matching stem exists for this zone
-            raw_dir = os.path.join(args.data_root, "raw", "aviris_ng_india", zone_id)
-            if os.path.isdir(raw_dir):
-                files = os.listdir(raw_dir)
-                hdr_by_stem = {os.path.splitext(f)[0]: f for f in files if f.endswith(".hdr")}
-                bin_by_stem = {os.path.splitext(f)[0]: f for f in files if f.endswith(".bin")}
-                matched_stems = sorted(set(hdr_by_stem.keys()) & set(bin_by_stem.keys()))
-                if matched_stems:
-                    stem = matched_stems[0]
-                    preprocess_envi_zone(
-                        os.path.join(raw_dir, hdr_by_stem[stem]),
-                        os.path.join(raw_dir, bin_by_stem[stem]),
-                        proc_dir,
-                        crop_rows=args.crop_size,
-                        crop_cols=args.crop_size,
-                    )
-
-        if os.path.exists(os.path.join(proc_dir, "cube.bip.u16")):
-            meta = stage_zone_for_r2(zone_id, proc_dir, args.staging_dir)
-            staged_metas.append(meta)
+        is_emit = zone_id in INDIA_EMIT_ZONES or zone_id.endswith("_emit")
+        if is_emit:
+            proc_dir = os.path.join(args.data_root, "processed", "emit_cubes", zone_id)
+            raw_nc = _find_emit_nc(os.path.join(args.data_root, "raw", "emit_india", zone_id))
+            if not os.path.exists(os.path.join(proc_dir, "cube.bip.u16")) and raw_nc:
+                cfg = INDIA_EMIT_ZONES.get(zone_id, {})
+                crop_emit_nc_to_bip_u16(
+                    nc_path=Path(raw_nc),
+                    out_dir=Path(proc_dir),
+                    zone_id=zone_id,
+                    agro_zone=str(cfg.get("agro_zone", "Indian Agroecosystem")),
+                    crop_size=args.emit_crop_size,
+                    zone_name=str(cfg.get("name", zone_id)),
+                    primary_diagnostic=str(cfg.get("primary_diagnostic", "")),
+                )
+            if os.path.exists(os.path.join(proc_dir, "cube.bip.u16")):
+                meta = stage_zone_for_r2(
+                    zone_id,
+                    proc_dir,
+                    args.staging_dir,
+                    raw_nc_path=raw_nc,
+                    build_cogs=args.build_cogs,
+                )
+                staged_metas.append(meta)
+            else:
+                logger.warning("Skipping EMIT zone %s (no raw .nc or processed cube found).", zone_id)
         else:
-            logger.warning("Skipping %s (no raw or processed cube found).", zone_id)
+            proc_dir = os.path.join(args.data_root, "processed", "cubes", zone_id)
+            raw_hdr, raw_bin = _find_envi_pair(os.path.join(args.data_root, "raw", "aviris_ng_india", zone_id))
+            if not os.path.exists(os.path.join(proc_dir, "cube.bip.u16")) and raw_hdr and raw_bin:
+                preprocess_envi_zone(
+                    raw_hdr,
+                    raw_bin,
+                    proc_dir,
+                    crop_rows=args.crop_size,
+                    crop_cols=args.crop_size,
+                )
+
+            if os.path.exists(os.path.join(proc_dir, "cube.bip.u16")):
+                meta = stage_zone_for_r2(
+                    zone_id,
+                    proc_dir,
+                    args.staging_dir,
+                    raw_hdr_path=raw_hdr,
+                    raw_bin_path=raw_bin,
+                    build_cogs=args.build_cogs,
+                )
+                staged_metas.append(meta)
+            else:
+                logger.warning("Skipping %s (no raw or processed cube found).", zone_id)
 
     if staged_metas:
         manifest_path = os.path.join(args.staging_dir, "metadata", "flightlines_manifest.geojson")

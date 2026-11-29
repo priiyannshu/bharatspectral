@@ -145,3 +145,14 @@ When designing the foundation model layer to plug into the WebGIS platform, pres
 4. **Lean & Modular Code:**
    - Avoid bloated monolithic frameworks. Prefer standard scientific Python (`numpy`, `scipy`, `rasterio`, `shapely`, `torch`) and modern web standards.
    - Verify all scripts and pipeline tools after modification to ensure zero broken dependencies.
+
+---
+
+## 6. Multi-Node Development Workflow (`s4` & `s1`)
+
+1. **Division of Responsibilities Across Nodes:**
+   - **`s4` (Termux Workstation — `/data/data/com.termux/files/home/bharatspectral`):** Code authoring, architecture/planning, lightweight verification, and live API/WebGIS checks.
+   - **`s1` (Raspberry Pi 5 — `alarm@100.70.211.104:~/bharatspectral`):** Heavy data acquisition (NASA Earthdata AVIRIS-NG / EMIT granules), low-RAM `memmap` cube preprocessing, VCA/COG generation, Cloudflare R2 multipart uploads, Python (`pytest`) / Worker (`vitest`) / Frontend (`vite build`) verification, and Wrangler deployments (using Node `>= 22` in `~/.n/n/versions/node/22.23.2/bin`). Offload tasks to `s1` whenever compute, disk capacity, or native Python/Node toolchains make `s1` better suited.
+2. **Mandatory Remote & Cross-Node Sync:**
+   - After completing work on **either** `s4` or `s1`, always commit tracked changes, push to the Git remote (`origin`), and pull/fast-forward the peer node so `s4`, `origin`, and `s1` stay on the exact same commit (keeping multi-GB `data/raw/`, `data/processed/`, and `outputs/r2_staging/` untracked per `.gitignore`).
+

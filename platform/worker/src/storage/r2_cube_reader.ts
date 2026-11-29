@@ -63,6 +63,8 @@ export interface BinaryCubeMeta {
   scale_factor: number;
   nodata_uint16: number;
   crop_window?: [number, number, number, number];
+  geo_transform?: [number, number, number, number, number, number];
+  cogs?: Record<string, string>;
   map_info?: {
     projection?: string;
     ref_pixel_x: number;
@@ -168,6 +170,23 @@ export function latlonToCropPixel(
   lat: number,
   lon: number
 ): { row: number; col: number; inBounds: boolean } {
+  if (Array.isArray(meta.geo_transform) && meta.geo_transform.length === 6) {
+    const [lon0, a, b, lat0, d, e] = meta.geo_transform;
+    const det = a * e - b * d;
+    if (Number.isFinite(det) && Math.abs(det) > 1e-18) {
+      const dlon = lon - lon0;
+      const dlat = lat - lat0;
+      const col = Math.floor((e * dlon - b * dlat) / det);
+      const row = Math.floor((-d * dlon + a * dlat) / det);
+      const inBounds = row >= 0 && row < meta.rows && col >= 0 && col < meta.cols;
+      return {
+        row: Math.max(0, Math.min(meta.rows - 1, row)),
+        col: Math.max(0, Math.min(meta.cols - 1, col)),
+        inBounds,
+      };
+    }
+  }
+
   const mi = meta.map_info;
   if (
     mi &&

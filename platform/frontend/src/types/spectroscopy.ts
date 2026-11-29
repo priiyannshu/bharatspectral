@@ -110,6 +110,12 @@ export interface FlightlineFeature {
     file: string;
     meta_file?: string;
     overlays?: Record<string, string>;
+    cogs?: Record<string, string>;
+    tile_minzoom?: number;
+    tile_maxzoom?: number;
+    tile_bounds?: [number, number, number, number];
+    corridor_bbox?: [number, number, number, number];
+    corridor_corners_lonlat?: Array<[number, number]>;
     data_source?: string;
   };
 }

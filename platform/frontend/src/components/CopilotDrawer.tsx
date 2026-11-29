@@ -164,6 +164,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({ isOpen, onClose, t
         <span>Chl Well: <b className="text-slate-200">{cont.chlorophyll_depth_680nm}</b></span>
         <span>Green%: <b className="text-slate-200">{(sub.healthy_crop_fraction * 100).toFixed(0)}%</b></span>
         <span>Residue%: <b className="text-slate-200">{(sub.dry_residue_fraction * 100).toFixed(0)}%</b></span>
+        <span>Shade%: <b className="text-slate-200">{((sub.shade_fraction ?? 0) * 100).toFixed(0)}%</b></span>
       </div>
 
       {/* Streamed Output Body */}

@@ -31,6 +31,7 @@ from src.data_ingestion.prepare_r2_tiles import (
     extract_scene_endmembers_vca,
     stage_zone_for_r2,
 )
+from src.data_ingestion.cog_builder import build_envi_corridor_cogs
 from src.data_ingestion.upload_r2 import (
     R2S3Client,
     collect_staged_files,
@@ -322,6 +323,107 @@ wavelength = {{{", ".join(str(round(x, 2)) for x in wls.tolist())}}}
             self.assertEqual(len(ems), 3)
             for em in ems:
                 self.assertLess(max(em["reflectance"]), 0.85)
+
+    def test_cog_builder_and_emit_r2_staging(self):
+        import struct
+        import zlib
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 1. Build synthetic rotated ENVI BIL cube -> test full-corridor EPSG:3857 COG pyramid
+            raw_dir = os.path.join(tmpdir, "raw")
+            proc_dir = os.path.join(tmpdir, "proc")
+            stage_dir = os.path.join(tmpdir, "stage")
+            os.makedirs(raw_dir, exist_ok=True)
+            rows, cols, bands = 32, 32, 16
+            wls = np.round(np.linspace(450.0, 2350.0, bands), 2)
+            cube_bil = np.zeros((rows, bands, cols), dtype="<f4")
+            for b_i, wl in enumerate(wls):
+                cube_bil[:, b_i, :] = 0.06 if wl < 700 else 0.42
+
+            hdr_path = os.path.join(raw_dir, "cog_test.hdr")
+            bin_path = os.path.join(raw_dir, "cog_test.bin")
+            cube_bil.tofile(bin_path)
+            with open(hdr_path, "w", encoding="utf-8") as f:
+                f.write(
+                    f"""ENVI
+samples = {cols}
+lines = {rows}
+bands = {bands}
+data type = 4
+interleave = bil
+byte order = 0
+data ignore value = -9999.0
+map info = {{UTM, 1.0, 1.0, 287000.0, 2497000.0, 30.0, 30.0, 43, North, WGS-84, rotation=-15.0}}
+wavelength = {{{", ".join(str(x) for x in wls.tolist())}}}
+"""
+                )
+
+            cog_res = build_envi_corridor_cogs(
+                hdr_path,
+                bin_path,
+                os.path.join(stage_dir, "cogs", "gujarat_anand_canopy"),
+                z_min=12,
+                z_max=13,
+            )
+            self.assertEqual(cog_res["tile_minzoom"], 12)
+            self.assertEqual(cog_res["tile_maxzoom"], 13)
+            rgb_cog = cog_res["cog_paths"]["rgb"]
+            self.assertTrue(os.path.exists(rgb_cog))
+
+            # Validate Little-Endian Classic TIFF + 2 IFDs (z=13, z=12) + zlib-compressed tile data
+            with open(rgb_cog, "rb") as f:
+                tiff = f.read()
+            self.assertEqual(tiff[:2], b"II")
+            magic, ifd0_off = struct.unpack("<HI", tiff[2:8])
+            self.assertEqual(magic, 42)
+            num_tags = struct.unpack("<H", tiff[ifd0_off : ifd0_off + 2])[0]
+            next_ifd = struct.unpack("<I", tiff[ifd0_off + 2 + num_tags * 12 : ifd0_off + 6 + num_tags * 12])[0]
+            self.assertGreater(next_ifd, ifd0_off)
+
+            # Parse TileOffsets (324) and TileByteCounts (325) from IFD0 and inflate one non-empty tile
+            offsets = []
+            counts = []
+            for i in range(num_tags):
+                tag, ttype, cnt, val = struct.unpack("<HHII", tiff[ifd0_off + 2 + i * 12 : ifd0_off + 14 + i * 12])
+                if tag == 324:
+                    offsets = list(struct.unpack(f"<{cnt}I", tiff[val : val + 4 * cnt])) if cnt > 1 else [val]
+                elif tag == 325:
+                    counts = list(struct.unpack(f"<{cnt}I", tiff[val : val + 4 * cnt])) if cnt > 1 else [val]
+            non_empty = [(o, c) for o, c in zip(offsets, counts) if c > 0]
+            self.assertGreater(len(non_empty), 0)
+            raw_tile = zlib.decompress(tiff[non_empty[0][0] : non_empty[0][0] + non_empty[0][1]])
+            self.assertEqual(len(raw_tile), 256 * 256 * 4)
+
+            # 2. Verify EMIT-style staging with geo_transform & manifest COG metadata
+            os.makedirs(proc_dir, exist_ok=True)
+            emit_u16 = np.full((16, 16, bands), 2500, dtype="<u2")
+            emit_u16.tofile(os.path.join(proc_dir, "cube.bip.u16"))
+            with open(os.path.join(proc_dir, "cube.meta.json"), "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "id": "gujarat_anand_emit",
+                        "sensor": "NASA EMIT",
+                        "rows": 16,
+                        "cols": 16,
+                        "total_bands": bands,
+                        "gsd_m": 60.0,
+                        "wavelengths": wls.tolist(),
+                        "valid_band_mask": [True] * bands,
+                        "center_latlon": [22.5, 73.0],
+                        "bbox": [72.99, 22.49, 73.01, 22.51],
+                        "corners_lonlat": [[72.99, 22.51], [73.01, 22.51], [73.01, 22.49], [72.99, 22.49]],
+                        "geo_transform": [72.99, 0.00125, 0.0, 22.51, 0.0, -0.00125],
+                        "scale_factor": UINT16_SCALE,
+                        "nodata_uint16": UINT16_NODATA,
+                    },
+                    f,
+                )
+            staged = stage_zone_for_r2("gujarat_anand_emit", proc_dir, stage_dir)
+            self.assertEqual(staged["sensor"], "NASA EMIT")
+            self.assertEqual(staged["platform"], "ISS")
+            self.assertEqual(len(staged["valid_band_indices"]), bands)
+            manifest = build_manifest_geojson([staged], os.path.join(stage_dir, "manifest.geojson"))
+            self.assertEqual(manifest["features"][0]["properties"]["data_source"], "NASA LP DAAC EMIT L2A Reflectance")
 
 
 if __name__ == "__main__":

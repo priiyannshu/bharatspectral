@@ -13,11 +13,11 @@
 | Pillar / Category | Overall Status | Built & Verified Scope | Remaining Work Owner Category |
 |---|---|---|---|
 | **1. Geospatial Boundaries & Seed Artifacts** | **Done (Real + Seed Baseline)** | India/state GeoJSONs, real AVIRIS-NG `endmembers_india.json` + synthetic test seed | **Complete** (`platform/data_seed/` kept for offline unit tests) |
-| **2. Deterministic GIS Spectroscopy Engine (Python)** | **Done (Path A)** | **42/42** `pytest` specs pass on `s1` (`1.66 ms/px` Pi 5, GeoTIFF, shade/VCA) | **Complete** |
-| **3. Data Ingestion & R2 Packaging Pipeline** | **Done (Path A)** | All 4 real AVIRIS-NG corridors downloaded, SHA-256 verified, cropped, and staged | **Path A (Future Expansion)**: EMIT `.nc` + multi-zoom XYZ pyramids |
-| **4. Cloudflare Worker Edge API** | **Done (Path A)** | **19/19** Vitest + `tsc` + `wrangler deploy` (`80.09 KiB` / `21.19 KiB` gzip) | **Complete** |
-| **5. WebGIS Frontend Workstation** | **Done (Path A)** | MapLibre lifecycle, H₂O curve breaks, rotated polygon hit-test, `vite build` | **Complete** |
-| **6. Cloud Storage & Live Production Ops** | **Done (Path A)** | 30 artifacts (`2.38 GiB`) uploaded to R2; Worker & Pages deployed & live-verified | **Complete** |
+| **2. Deterministic GIS Spectroscopy Engine (Python)** | **Done (Path A)** | **43/43** `pytest` specs pass on `s1` (`1.66 ms/px` Pi 5, GeoTIFF, shade/VCA, COG builder) | **Complete** |
+| **3. Data Ingestion & R2 Packaging Pipeline** | **Done (AVIRIS-NG + COGs) / Ready (EMIT)** | 4 real AVIRIS-NG corridors + 16 full-corridor `z=10..15` EPSG:3857 COGs + EMIT `.nc` ingestion/COG pipeline verified | **Live EMIT Granule Download (`s1`)**: requires `~/.netrc` or `EARTHDATA_TOKEN` on `s1` |
+| **4. Cloudflare Worker Edge API** | **Done (Path A)** | **21/21** Vitest + `tsc` + `wrangler deploy` (`104.10 KiB` / `27.16 KiB` gzip; COG XYZ decoder + Copilot fixes) | **Complete** |
+| **5. WebGIS Frontend Workstation** | **Done (Path A)** | MapLibre COG XYZ tile pyramid + corridor extents, H₂O curve breaks, `Shade%` grounding, `vite build` | **Complete** |
+| **6. Cloud Storage & Live Production Ops** | **Done (Path A)** | 46 artifacts (`~2.55 GiB`) in R2 incl. 16 `.cog.tif`; Worker & Pages deployed & live E2E verified | **Optional**: upload live EMIT `.bip.u16` + `.cog.tif` once Earthdata token is set on `s1` |
 | **7. AI Foundation Model (`BharatSpectral-MAE`) & Benchmarks** | **~55% Ready (Path B Prototype Scaffolded)** | All 7 innovations + `EdgeStudentUnmixer`, `BharatHSI-Bench-Mini` loaders, resumable 4h AIRAWAT trainer/notebook, Pi 5 profile & cost BOM (`5/5` tests pass on `s1`) | **Path B (Execution on `s1` + AIRAWAT 4h GPU)** — Build real patches, run GPU training/ablations, export real ONNX & drop into WebGIS |
 
 ---
@@ -54,8 +54,9 @@
 - [x] R2 staging packager generating `.bip.u16`, `.meta.json`, transparent RGBA overlays (`rgb.png`, `cir.png`, `ndre.png`, `ndti.png`), VCA endmember JSONs, and `flightlines_manifest.geojson` (`src/data_ingestion/prepare_r2_tiles.py`), plus `docs/s1_real_data_runbook.md`. *(Verified: `tests/test_ingestion_pipeline.py`)*
 - [x] **[Path A — Ingestion Fix]** Harden `download_datasets.py`: fix URS OAuth Bearer/Basic redirect auth, validate `Content-Range` + `downloaded == total_len`, run SHA-256 *before* `os.replace()` (and on `416`), add network retries, CMR pagination, phenology-aware granule selection, and coastal land-intersecting `godavari_delta_wetland` bbox. *(Verified: `test_ingestion_pipeline.py` + 4 live downloads)*
 - [x] **[Path A — Ingestion Fix]** Harden `preprocess_cubes.py` & `prepare_r2_tiles.py`: strip inline `;` `.hdr` comments, enforce `hdr["bbl"]` bad-band masking, strided/integral-image crop scoring, fail loudly on all-nodata crops, select valid non-nodata `center` pixel, outer-edge `corners_lonlat` + CCW winding, `np.allclose` grid check, outlier-filtered VCA (`< 0.85`), and stem `.hdr`/`.bin` pairing. *(Verified: `7/7` ingestion tests)*
-- [x] **[Path A — Data Execution (`s1`)]** Download all 4 real AVIRIS-NG flightlines on `s1` with SHA-256 verification and execute `prepare_r2_tiles.py` (`gujarat_anand_canopy`, `punjab_ludhiana_residue`, `vidarbha_wardha_cotton`, `godavari_delta_wetland`). *(Verified: 4 real `.bip.u16` cubes + 16 PNGs staged)*
-- [ ] **[Path A — Future Expansion]** Add NASA EMIT L2A (`.nc`, 285 bands) ingestion & multi-zoom XYZ/COG tile pyramids for full 30+ km corridors (beyond `1024×1024` crops).
+- [x] **[Path A — Data Execution (`s1`)]** Download all 4 real AVIRIS-NG flightlines on `s1` with SHA-256 verification and execute `prepare_r2_tiles.py` (`gujarat_anand_canopy`, `punjab_ludhiana_residue`, `vidarbha_wardha_cotton`, `godavari_delta_wetland`). *(Verified: 4 real `.bip.u16` cubes + 16 PNGs + diversified VCA + 16 full-corridor `z=10..15` COGs staged)*
+- [x] **[Path A — Expansion (COG Pyramids & EMIT Pipeline)]** Implemented pure-NumPy EPSG:3857 DEFLATE COG pyramid builder (`src/data_ingestion/cog_builder.py`), integrated clear-sky NASA EMIT L2A (`.nc`, 285 bands) cropping/affine `geo_transform`/COG staging into `prepare_r2_tiles.py` & `emit_downloader.py`, and built/uploaded all 16 full-corridor AVIRIS-NG COGs to R2. *(Verified: `43/43` pytest, `tifffile` multi-IFD check, live EMIT CMR clear-sky search `0–12%` cloud; live EMIT `.nc` download on `s1` blocked solely on user Earthdata `~/.netrc`/`EARTHDATA_TOKEN`)*
+- [ ] **[Path A — Live EMIT Execution (`s1`)]** Supply `EARTHDATA_TOKEN` or `~/.netrc` on `s1`, run `emit_downloader.py --zones gujarat_anand_emit punjab_ludhiana_emit` + `prepare_r2_tiles.py --include-emit --build-cogs` + `upload_r2.py`.
 
 ---
 
@@ -67,7 +68,8 @@
 - [x] O(1) R2 HTTP `Range` binary cube reader (`latlonToUtm`, `latlonToCropPixel`, `resolvePixelSpectrum`, `getOverlayPng`) in `platform/worker/src/storage/r2_cube_reader.ts`. *(Verified: Vitest mocked R2 Range test + `wrangler deploy --dry-run` on `s1` using Node `v22.23.2` -> `4867.05 KiB` / `1162.55 KiB` gzip)*
 - [x] **[Path A — Worker Critical Fix]** Replace 100-iter PGD with exact Active-Set Simplex QP (`p <= 20`) + FISTA fallback (`p > 20`) + photometric shade in `unmixing.ts`, and align continuum/SAM/index thresholds with Python. *(Verified: `19/19` Vitest)*
 - [x] **[Path A — Worker Fix]** Add TTL/ETag caching in `r2_cube_reader.ts`, strip 4.73 MB static seed JSON bundle via `@seed-fallback` alias (`80.09 KiB` / `21.19 KiB` gzip upload), support non-UTM `map_info`, and consume real VCA/regional endmembers. *(Verified: `wrangler deploy --dry-run` & live R2)*
-- [x] **[Path A — Worker Security/Reliability Fix]** Validate finite `lat`/`lon` query params (`400` vs `500`), validate `POST /api/copilot/chat` payloads, restrict `/api/overlay/` to `GET`/`HEAD` with `ETag` streaming, and wrap fallback SSE stream in `ctx.waitUntil()`. *(Verified: `19/19` Vitest)*
+- [x] **[Path A — Worker Security/Reliability Fix]** Validate finite `lat`/`lon` query params (`400` vs `500`), validate `POST /api/copilot/chat` payloads, restrict `/api/overlay/` to `GET`/`HEAD` with `ETag` streaming, and wrap fallback SSE stream in `ctx.waitUntil()`. *(Verified: `21/21` Vitest)*
+- [x] **[Path A — Worker COG XYZ, Endmember Merge & Copilot Fix]** Added pure-TS `cog_tile_reader.ts` HTTP `Range` DEFLATE COG decoder + `/api/tiles/:id/:mode/:z/:x/:y.png` PNG stream, merged scene VCA with regional `metadata/endmembers_india.json` buckets & `reference_curves` (`healthy`, `soil`, `residue`), raised Copilot `max_tokens` to `1024`, and added `shade_fraction`, `valid_bands_used`, top 3 SAM candidates, and physical scale anchors. *(Verified: `21/21` Vitest + live R2/Workers AI E2E)*
 
 ---
 
@@ -78,6 +80,7 @@
 - [x] Configurable `API_BASE` (`VITE_API_BASE` / Vite dev proxy) and `getOverlayImageUrl()` (`platform/frontend/src/lib/api.ts`), plus visible error badge on `422` nodata clicks (`App.tsx`). *(Verified: `tsc && vite build` passed in `9.55s` on `s1`, producing fresh `platform/frontend/dist/` on `s1`)*
 - [x] **[Path A — Frontend Critical Fix (`MapCanvas.tsx`)]** Replace `map.isStyleLoaded()`/`map.once("load")` deadlock with `styleReadyRef`, add `"glyphs"` to `DARK_STYLE`, separate `opacity` from `bandMode` `updateImage()` + `"raster-fade-duration": 0`, add `manifest` to `flyTo` deps, use rotated polygon containment, fix double `/api/spectrum` fetch race, and handle `404` overlay fallbacks. *(Verified: `tsc && vite build`)*
 - [x] **[Path A — Frontend Fix (`App.tsx`, `chart_utils.ts`, UI)]** Add `AbortController` + clear stale `payload` on corridor switch/`422`, ignore `1–4` hotkeys inside text inputs, exclude `maskedWindows` from `maxY` scaling and break curve strokes across H₂O windows (`1350–1450`, `1800–1950`), de-collide `680`/`705` pin badges, add `ResizeObserver`, and bind labels dynamically. *(Verified: `tsc && vite build`)*
+- [x] **[Path A — Frontend COG XYZ & Copilot HUD]** Upgraded `MapCanvas.tsx` to render dynamic `/api/tiles/` COG XYZ raster pyramids with full-corridor dashed outlines (`corridor_corners_lonlat`) and automatic single-PNG fallback, and added `Shade%` to `CopilotDrawer.tsx`. *(Verified: `tsc && vite build` + live Pages bundle check)*
 
 ---
 
@@ -85,8 +88,8 @@
 *What is built:* Cloudflare project bindings (`platform/worker/wrangler.jsonc`, `platform/frontend/wrangler.jsonc`) and initial deployment routes.
 
 - [x] Cloudflare bindings configured for R2 bucket `bharatspectral-cubes` and Workers AI (`platform/worker/wrangler.jsonc`) and Cloudflare Pages (`platform/frontend/wrangler.jsonc`). *(Verified: config inspection)*
-- [x] **[Path A — Cloud Ops]** Upload staged real `.bip.u16` cubes, `.meta.json`, `.vca_endmembers.json`, `flightlines_manifest.geojson`, `endmembers_india.json`, and 16 `overlays/*.png` (`30` artifacts, `2.38 GiB` total) to R2 via pure-Python SigV4 multipart uploader (`src/data_ingestion/upload_r2.py`). *(Verified: post-upload HEAD ETag/size checks)*
-- [x] **[Path A — Cloud Ops]** Deploy updated Worker (`https://bharatspectral-worker.priyanshukh1201.workers.dev`) and rebuilt Pages `dist/` (`https://bharatspectral.pages.dev`), and verify live `/api/flightlines`, `/api/spectrum`, `/api/overlay`, and `/api/copilot/chat` SSE across all 4 zones. *(Verified: live HTTP checks)*
+- [x] **[Path A — Cloud Ops]** Upload staged real `.bip.u16` cubes, `.meta.json`, `.vca_endmembers.json`, `flightlines_manifest.geojson`, `endmembers_india.json`, 16 `overlays/*.png`, and 16 full-corridor `cogs/*.cog.tif` (`46` artifacts, `~2.55 GiB` total) to R2 via pure-Python SigV4 uploader (`src/data_ingestion/upload_r2.py`). *(Verified: post-upload HEAD ETag/size checks)*
+- [x] **[Path A — Cloud Ops]** Deploy updated Worker (`https://bharatspectral-worker.priyanshukh1201.workers.dev`) and rebuilt Pages `dist/` (`https://bharatspectral.pages.dev`), and verify live `/api/flightlines`, `/api/spectrum`, `/api/overlay`, `/api/tiles` COG XYZ PNGs, and zero-truncation `/api/copilot/chat` SSE across all 4 zones. *(Verified: live HTTP checks)*
 
 ---
 

@@ -41,6 +41,8 @@ CONTENT_TYPES = {
     ".json": "application/json; charset=utf-8",
     ".geojson": "application/geo+json; charset=utf-8",
     ".png": "image/png",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
     ".u16": "application/octet-stream",
 }
 

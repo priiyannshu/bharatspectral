@@ -14,10 +14,10 @@
 |---|---|---|---|
 | **1. Geospatial Boundaries & Seed Artifacts** | **Done (Real + Seed Baseline)** | India/state GeoJSONs, real AVIRIS-NG `endmembers_india.json` + synthetic test seed | **Complete** (`platform/data_seed/` kept for offline unit tests) |
 | **2. Deterministic GIS Spectroscopy Engine (Python)** | **Done (Path A)** | **43/43** `pytest` specs pass on `s1` (`1.66 ms/px` Pi 5, GeoTIFF, shade/VCA, COG builder) | **Complete** |
-| **3. Data Ingestion & R2 Packaging Pipeline** | **Done (AVIRIS-NG + COGs) / Ready (EMIT)** | 4 real AVIRIS-NG corridors + 16 full-corridor `z=10..15` EPSG:3857 COGs + EMIT `.nc` ingestion/COG pipeline verified | **Live EMIT Granule Download (`s1`)**: requires `~/.netrc` or `EARTHDATA_TOKEN` on `s1` |
+| **3. Data Ingestion & R2 Packaging Pipeline** | **Done (Path A)** | 4 real AVIRIS-NG corridors + 2 clear-sky NASA EMIT L2A (285-band) corridors + 24 full-corridor EPSG:3857 COGs staged | **Complete** (`vidarbha_wardha_emit` / `godavari_delta_emit` optional future expansion) |
 | **4. Cloudflare Worker Edge API** | **Done (Path A)** | **21/21** Vitest + `tsc` + `wrangler deploy` (`104.10 KiB` / `27.16 KiB` gzip; COG XYZ decoder + Copilot fixes) | **Complete** |
 | **5. WebGIS Frontend Workstation** | **Done (Path A)** | MapLibre COG XYZ tile pyramid + corridor extents, H₂O curve breaks, `Shade%` grounding, `vite build` | **Complete** |
-| **6. Cloud Storage & Live Production Ops** | **Done (Path A)** | 46 artifacts (`~2.55 GiB`) in R2 incl. 16 `.cog.tif`; Worker & Pages deployed & live E2E verified | **Optional**: upload live EMIT `.bip.u16` + `.cog.tif` once Earthdata token is set on `s1` |
+| **6. Cloud Storage & Live Production Ops** | **Done (Path A)** | 68 artifacts (`~2.93 GiB`) in R2 incl. 24 `.cog.tif` & 6 `.bip.u16`; Worker & Pages deployed & live E2E verified | **Complete** |
 | **7. AI Foundation Model (`BharatSpectral-MAE`) & Benchmarks** | **~55% Ready (Path B Prototype Scaffolded)** | All 7 innovations + `EdgeStudentUnmixer`, `BharatHSI-Bench-Mini` loaders, resumable 4h AIRAWAT trainer/notebook, Pi 5 profile & cost BOM (`5/5` tests pass on `s1`) | **Path B (Execution on `s1` + AIRAWAT 4h GPU)** — Build real patches, run GPU training/ablations, export real ONNX & drop into WebGIS |
 
 ---
@@ -56,7 +56,7 @@
 - [x] **[Path A — Ingestion Fix]** Harden `preprocess_cubes.py` & `prepare_r2_tiles.py`: strip inline `;` `.hdr` comments, enforce `hdr["bbl"]` bad-band masking, strided/integral-image crop scoring, fail loudly on all-nodata crops, select valid non-nodata `center` pixel, outer-edge `corners_lonlat` + CCW winding, `np.allclose` grid check, outlier-filtered VCA (`< 0.85`), and stem `.hdr`/`.bin` pairing. *(Verified: `7/7` ingestion tests)*
 - [x] **[Path A — Data Execution (`s1`)]** Download all 4 real AVIRIS-NG flightlines on `s1` with SHA-256 verification and execute `prepare_r2_tiles.py` (`gujarat_anand_canopy`, `punjab_ludhiana_residue`, `vidarbha_wardha_cotton`, `godavari_delta_wetland`). *(Verified: 4 real `.bip.u16` cubes + 16 PNGs + diversified VCA + 16 full-corridor `z=10..15` COGs staged)*
 - [x] **[Path A — Expansion (COG Pyramids & EMIT Pipeline)]** Implemented pure-NumPy EPSG:3857 DEFLATE COG pyramid builder (`src/data_ingestion/cog_builder.py`), integrated clear-sky NASA EMIT L2A (`.nc`, 285 bands) cropping/affine `geo_transform`/COG staging into `prepare_r2_tiles.py` & `emit_downloader.py`, and built/uploaded all 16 full-corridor AVIRIS-NG COGs to R2. *(Verified: `43/43` pytest, `tifffile` multi-IFD check, live EMIT CMR clear-sky search `0–12%` cloud; live EMIT `.nc` download on `s1` blocked solely on user Earthdata `~/.netrc`/`EARTHDATA_TOKEN`)*
-- [ ] **[Path A — Live EMIT Execution (`s1`)]** Supply `EARTHDATA_TOKEN` or `~/.netrc` on `s1`, run `emit_downloader.py --zones gujarat_anand_emit punjab_ludhiana_emit` + `prepare_r2_tiles.py --include-emit --build-cogs` + `upload_r2.py`.
+- [x] **[Path A — Live EMIT Execution (`s1`)]** Persisted `EARTHDATA_TOKEN` in `~/.bashrc` on `s1`, downloaded clear-sky `gujarat_anand_emit` (`5%` cloud) and `punjab_ludhiana_emit` (`0%` cloud) `.nc` granules, staged `512×512×285` `.bip.u16` cubes + 8 `z=8..12` COGs + 8 overlays + VCA endmembers, and uploaded to R2 (`68` total artifacts, `~2.93 GiB`). *(Verified: live `/api/flightlines`, `/api/spectrum`, `/api/tiles`, and Workers AI E2E)*
 
 ---
 

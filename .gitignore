@@ -27,3 +27,4 @@ outputs/r2_staging/
 *.bin
 *.bip.u16
 *.part
+report/workbook/*.html

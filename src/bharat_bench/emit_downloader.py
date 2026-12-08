@@ -110,8 +110,8 @@ INDIA_EMIT_ZONES: Dict[str, Dict[str, object]] = {
         "preferred_months": [1, 2, 3, 10, 11, 12],
     },
     "wb_sundarbans_emit": {
-        "name": "West Bengal Sundarbans EMIT L2A Delta Corridor (285-Band)",
-        "bbox": [88.20, 21.65, 89.05, 22.45],
+        "name": "West Bengal Sundarbans-Hooghly EMIT L2A Delta Corridor (285-Band)",
+        "bbox": [87.60, 21.65, 88.95, 23.25],
         "agro_zone": "Lower Gangetic Plain (Sundarbans Mangrove & Saline Paddy)",
         "primary_diagnostic": "Mangrove Canopy, Saline Paddy & Estuarine Sediment (60m GSD)",
         "preferred_months": [1, 2, 3, 11, 12],

@@ -1,6 +1,8 @@
 # BharatSpectral Real Data Runbook (`s1` Raspberry Pi 5)
 
-This runbook documents how raw **AVIRIS-NG India L2 Surface Reflectance** flightlines (`C2659129205-ORNL_CLOUD`) are acquired, preprocessed with bounded RAM, and staged for **Cloudflare R2** on `s1`.
+This runbook documents how raw **AVIRIS-NG India L2 Surface Reflectance** (`C2659129205-ORNL_CLOUD`) and **NASA EMIT L2A Surface Reflectance** (`C2408750690-LPCLOUD`) granules are acquired, preprocessed with bounded RAM, and staged for **Cloudflare R2** on `s1`.
+
+> **Live Production Catalog:** See [`docs/study_area_corridors.md`](study_area_corridors.md) for all **43 live corridors** (2 flagship AVIRIS-NG + 41 pan-India & Andaman NASA EMIT, `9.603 GB / 10 GB` in R2) and the 2 AVIRIS-NG corridors archived locally on `s1` (`outputs/r2_staging_aviris_archive/`).
 
 ---
 

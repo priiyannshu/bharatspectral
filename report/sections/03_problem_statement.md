@@ -1,0 +1,13 @@
+# 3 Problem Statement
+
+## 3.1 Problem Description
+
+India has a rich, publicly available collection of hyperspectral datasets, but downstream problems of accessibility, compute, and technical expertise act as barriers for this collected data to become useful and applicable for the public. HSI dataset scenes are measured in GBs, which require high-RAM workstations with GIS software to be processed into useful information. Existing Indian platforms do not close this gap: ISRO Bhoonidhi only provides HSI data for download, ISRO VEDAS requires a local workstation to use its QGIS HSI plugin, and ISRO Bhuvan does provide analytics, but only for multispectral data. The need for an HSI web platform remains a gap from the Indian government's side. On the other hand, using DL models for HSI analysis is a new and promising idea, worked on already by international researchers, but their models are trained on non-Indian datasets, and differences in agricultural styles between those regions and India result in those models suffering severe domain shift collapse when used over Indian landscapes. To address this problem of accessibility using an Indian-dataset-trained model, we have adopted a two-phased approach: BTP-1 delivers a WebGIS platform using a physical spectroscopy engine for in-browser analysis, while BTP-2 will involve training the model on Indian datasets and using it in place of that engine for web inference over HSI data.
+
+## 3.2 Significance of the Problem
+
+The significance of our project is that if a platform like ours exists, people from various domains—such as researchers, water, soil, and crop agencies, extension workers, and ultimately smallholder farmers of India—would be able to use this platform to receive processed hyperspectral information in a conversational manner through the language models embedded into the platform. The need to remove hardware costs matters on a national scale because, of all the beneficiaries of these analytics, only a few will possess the hardware required to run them locally; this platform needs to be web-based, making the need for local hardware redundant.
+
+## 3.3 Formal Problem Statement
+
+> Given India's large public hyperspectral holdings and fragmented smallholder agriculture, existing platforms and non-Indian deep learning models fail due to local hardware barriers, lack of web-based HSI analytics, and cross-region domain shift. This project addresses both gaps in two phases: delivering a web-based GIS platform with a physical spectroscopy engine and conversational interface in BTP-1, followed by an India-trained foundation model in BTP-2, evaluated on browser responsiveness, analytical correctness, and cross-scene generalization.

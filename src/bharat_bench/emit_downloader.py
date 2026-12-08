@@ -81,6 +81,34 @@ INDIA_EMIT_ZONES: Dict[str, Dict[str, object]] = {
         "primary_diagnostic": "Deltaic Paddy Flooding & Coastal Moisture (60m GSD)",
         "preferred_months": [1, 2, 3, 11, 12],
     },
+    "rajasthan_jodhpur_emit": {
+        "name": "Rajasthan Jodhpur Thar EMIT L2A Arid Corridor (285-Band)",
+        "bbox": [72.65, 26.00, 73.35, 26.60],
+        "agro_zone": "Western Dry Region (Thar Desert & Arid Scrubland)",
+        "primary_diagnostic": "Arid Soil Mineralogy, Carbonate/Gypsum & Salinity (60m GSD)",
+        "preferred_months": [1, 2, 3, 10, 11, 12],
+    },
+    "mp_malwa_emit": {
+        "name": "Madhya Pradesh Malwa EMIT L2A Black-Soil Corridor (285-Band)",
+        "bbox": [75.55, 22.45, 76.25, 23.05],
+        "agro_zone": "Central Plateau & Hills (Malwa Soybean-Wheat Vertisols)",
+        "primary_diagnostic": "Black Cotton Vertisol Clay & Rabi-Kharif Cropping (60m GSD)",
+        "preferred_months": [1, 2, 10, 11, 12],
+    },
+    "tn_cauvery_emit": {
+        "name": "Tamil Nadu Cauvery Delta EMIT L2A Paddy Corridor (285-Band)",
+        "bbox": [79.00, 10.55, 79.75, 11.20],
+        "agro_zone": "East Coast Plains & Hills (Cauvery Irrigated Rice Delta)",
+        "primary_diagnostic": "Irrigated Paddy Canopy Moisture & Deltaic Alluvium (60m GSD)",
+        "preferred_months": [1, 2, 3, 4, 9, 10],
+    },
+    "up_lucknow_emit": {
+        "name": "Uttar Pradesh Lucknow EMIT L2A Gangetic Corridor (285-Band)",
+        "bbox": [80.60, 26.55, 81.30, 27.15],
+        "agro_zone": "Upper-Middle Gangetic Plain (Central UP Alluvial Belt)",
+        "primary_diagnostic": "Intensive Wheat-Sugarcane Canopy Nitrogen & Alluvial Soil (60m GSD)",
+        "preferred_months": [1, 2, 3, 10, 11, 12],
+    },
 }
 
 

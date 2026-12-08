@@ -28,3 +28,4 @@ outputs/r2_staging/
 *.bip.u16
 *.part
 report/workbook/*.html
+report/*.html

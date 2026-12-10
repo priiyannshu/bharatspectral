@@ -7,6 +7,23 @@ import { ArrowLeft, ChevronDown, Info, MapPin, Check, Search } from "lucide-reac
 import { FlightlineFeature } from "../types/spectroscopy";
 import { formatCorridorName } from "../lib/corridor_names";
 
+function formatAcquisitionDate(raw?: string): string | null {
+  if (!raw) return null;
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return raw;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utcDate = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(utcDate.getTime())) return raw;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(utcDate);
+}
+
 interface TopCorridorPillProps {
   flightlines: FlightlineFeature[];
   activeFlightlineId: string | null;
@@ -207,6 +224,15 @@ export const TopCorridorPill: React.FC<TopCorridorPillProps> = ({
 
               <span className="text-[#71717a]">Platform</span>
               <span className="font-mono text-[#f4f4f6] text-right">{p.platform}</span>
+
+              {formatAcquisitionDate(p.acquisition_date) && (
+                <>
+                  <span className="text-[#71717a]">Acquisition Date</span>
+                  <span className="font-mono text-[#f4f4f6] text-right tabular-nums">
+                    {formatAcquisitionDate(p.acquisition_date)}
+                  </span>
+                </>
+              )}
 
               <span className="text-[#71717a]">GSD Resolution</span>
               <span className="font-mono text-[#f4f4f6] text-right tabular-nums">{p.gsd_m} m</span>

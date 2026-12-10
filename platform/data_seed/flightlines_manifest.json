@@ -56,7 +56,8 @@
         ],
         "agro_zone": "Deccan Plateau (Rainfed Cotton-Soybean)",
         "primary_diagnostic": "Cotton Chlorosis, Vertisol Smectite Clay (2200nm Hydroxyl)",
-        "file": "flightlines/vidarbha_wardha_cotton.json"
+        "file": "flightlines/vidarbha_wardha_cotton.json",
+        "acquisition_date": "2025-12-14"
       }
     },
     {
@@ -112,7 +113,8 @@
         ],
         "agro_zone": "Indo-Gangetic Plain (Intensive Wheat-Rice Stubble Zone)",
         "primary_diagnostic": "Dry Straw Residue, Lignin-Cellulose (2100nm) Stubble Burn Risk",
-        "file": "flightlines/punjab_ludhiana_residue.json"
+        "file": "flightlines/punjab_ludhiana_residue.json",
+        "acquisition_date": "2016-02-17"
       }
     },
     {
@@ -168,7 +170,8 @@
         ],
         "agro_zone": "Charotar Intensive Mixed Canopy & Tobacco Agroecosystem",
         "primary_diagnostic": "Canopy Nitrogen Density, Chlorophyll-a (680nm), Steep Red-Edge",
-        "file": "flightlines/gujarat_anand_canopy.json"
+        "file": "flightlines/gujarat_anand_canopy.json",
+        "acquisition_date": "2016-02-08"
       }
     },
     {
@@ -224,7 +227,8 @@
         ],
         "agro_zone": "Eastern Coastal Deltaic Wetland & Paddy Ecosystem",
         "primary_diagnostic": "Liquid Water Absorption (970nm & 1200nm), Hydric Soil Unmixing",
-        "file": "flightlines/godavari_delta_wetland.json"
+        "file": "flightlines/godavari_delta_wetland.json",
+        "acquisition_date": "2024-04-22"
       }
     }
   ]

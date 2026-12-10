@@ -18,6 +18,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -52,6 +53,40 @@ from src.gis_spectroscopy.wavelength_utils import resample_spectrum
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("BharatSpectral.R2Packager")
+
+
+def extract_acquisition_date(
+    meta: Dict[str, Any],
+    raw_hdr_path: Optional[str] = None,
+    raw_nc_path: Optional[str] = None,
+) -> Optional[str]:
+    """Extracts the UTC acquisition date (YYYY-MM-DD) from scene metadata or source filenames."""
+    for key in ("acquisition_date", "time_start"):
+        val = meta.get(key)
+        if isinstance(val, str):
+            m = re.search(r"(\d{4}-\d{2}-\d{2})", val)
+            if m:
+                return m.group(1)
+
+    candidates = [
+        meta.get("source_nc"),
+        meta.get("source_hdr"),
+        meta.get("flightline_stem"),
+        raw_nc_path,
+        raw_hdr_path,
+    ]
+    for candidate in candidates:
+        if not isinstance(candidate, str) or not candidate:
+            continue
+        base = os.path.basename(candidate)
+        m_ang = re.search(r"ang(\d{4})(\d{2})(\d{2})t", base, re.IGNORECASE)
+        if m_ang:
+            return f"{m_ang.group(1)}-{m_ang.group(2)}-{m_ang.group(3)}"
+        m_emit = re.search(r"EMIT_L2A_RFL_\d+_(\d{4})(\d{2})(\d{2})T", base, re.IGNORECASE)
+        if m_emit:
+            return f"{m_emit.group(1)}-{m_emit.group(2)}-{m_emit.group(3)}"
+
+    return None
 
 
 def generate_overlay_pngs(bip_path: str, meta: Dict[str, Any], overlay_dir: str) -> List[str]:
@@ -267,6 +302,7 @@ def stage_zone_for_r2(
         meta["center"] = [round(float(meta["center_latlon"][1]), 6), round(float(meta["center_latlon"][0]), 6)]
 
     defaults = _resolve_zone_defaults(zone_id, meta)
+    acq_date = extract_acquisition_date(meta, raw_hdr_path=raw_hdr_path, raw_nc_path=raw_nc_path)
     meta.update(
         {
             "id": zone_id,
@@ -276,6 +312,7 @@ def stage_zone_for_r2(
             "agro_zone": defaults["agro_zone"],
             "primary_diagnostic": defaults["primary_diagnostic"],
             "data_source": defaults["data_source"],
+            **({"acquisition_date": acq_date} if acq_date else {}),
             "file": f"flightlines/{zone_id}.bip.u16",
             "meta_file": f"flightlines/{zone_id}.meta.json",
             "overlays": {
@@ -391,6 +428,9 @@ def build_manifest_geojson(zone_metas: List[Dict[str, Any]], out_path: str) -> D
             "overlays": meta["overlays"],
             "data_source": meta.get("data_source", "NASA ORNL DAAC AVIRIS-NG L2 Reflectance"),
         }
+        acq_date = extract_acquisition_date(meta)
+        if acq_date:
+            props["acquisition_date"] = acq_date
         if meta.get("cogs"):
             props["cogs"] = meta["cogs"]
             props["tile_minzoom"] = meta.get("tile_minzoom")

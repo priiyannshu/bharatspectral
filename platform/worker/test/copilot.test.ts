@@ -269,7 +269,7 @@ describe("Copilot Multi-Turn API, Status & Gemini Live WS Relay", () => {
   it("Matches dynamic corridors like Aravalli Foothills NCR and zoom out delta cleanly", () => {
     const dynamicCorridors = [
       {
-        id: "delhi_nsut_west_emit",
+        id: "aravalli_ncr_emit",
         name: "Aravalli Foothills NCR (Manesar-Bhiwadi) EMIT L2A Corridor (285-Band)",
         sensor: "NASA EMIT",
         agro_zone: "NCT Delhi",
@@ -282,7 +282,7 @@ describe("Copilot Multi-Turn API, Status & Gemini Live WS Relay", () => {
       },
     ];
     const ncrCalls = inferFallbackToolCalls("Take me to Aravalli Foothills NCR in Manesar", null, undefined, dynamicCorridors);
-    expect(ncrCalls[0]).toEqual({ name: "navigateMap", args: { target: "delhi_nsut_west_emit" } });
+    expect(ncrCalls[0]).toEqual({ name: "navigateMap", args: { target: "aravalli_ncr_emit" } });
 
     const zoomOutCalls = inferFallbackToolCalls("Zoom out a bit", null, undefined, dynamicCorridors);
     expect(zoomOutCalls[0]).toEqual({ name: "navigateMap", args: { zoom_delta: -1.5 } });

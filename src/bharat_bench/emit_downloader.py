@@ -193,7 +193,7 @@ INDIA_EMIT_ZONES: Dict[str, Dict[str, object]] = {
         "primary_diagnostic": "Terai Sugarcane-Wheat Canopy & Foothill Alluvium (60m GSD)",
         "preferred_months": [1, 2, 3, 10, 11, 12],
     },
-    "delhi_nsut_west_emit": {
+    "aravalli_ncr_emit": {
         "name": "Aravalli Foothills NCR (Manesar-Bhiwadi) EMIT L2A Corridor (285-Band)",
         "bbox": [76.60, 27.80, 77.25, 28.45],
         "agro_zone": "Trans-Gangetic Peri-Urban Belt (Aravalli Foothills NCR / Manesar-Bhiwadi)",

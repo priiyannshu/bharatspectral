@@ -97,6 +97,7 @@ export interface FlightlineFeature {
     name: string;
     sensor: string;
     platform: string;
+    acquisition_date?: string;
     total_bands: number;
     gsd_m: number;
     wavelength_range_nm: [number, number];

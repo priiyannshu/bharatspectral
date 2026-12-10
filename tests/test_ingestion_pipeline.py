@@ -28,6 +28,7 @@ from src.data_ingestion.preprocess_cubes import (
 )
 from src.data_ingestion.prepare_r2_tiles import (
     build_manifest_geojson,
+    extract_acquisition_date,
     extract_scene_endmembers_vca,
     stage_zone_for_r2,
 )
@@ -415,15 +416,33 @@ wavelength = {{{", ".join(str(x) for x in wls.tolist())}}}
                         "geo_transform": [72.99, 0.00125, 0.0, 22.51, 0.0, -0.00125],
                         "scale_factor": UINT16_SCALE,
                         "nodata_uint16": UINT16_NODATA,
+                        "time_start": "2025-02-01T04:57:13.000Z",
                     },
                     f,
                 )
             staged = stage_zone_for_r2("gujarat_anand_emit", proc_dir, stage_dir)
             self.assertEqual(staged["sensor"], "NASA EMIT")
             self.assertEqual(staged["platform"], "ISS")
+            self.assertEqual(staged["acquisition_date"], "2025-02-01")
             self.assertEqual(len(staged["valid_band_indices"]), bands)
             manifest = build_manifest_geojson([staged], os.path.join(stage_dir, "manifest.geojson"))
             self.assertEqual(manifest["features"][0]["properties"]["data_source"], "NASA LP DAAC EMIT L2A Reflectance")
+            self.assertEqual(manifest["features"][0]["properties"]["acquisition_date"], "2025-02-01")
+
+    def test_extract_acquisition_date_sources(self):
+        self.assertEqual(
+            extract_acquisition_date({"time_start": "2026-03-22T07:04:01.000Z"}),
+            "2026-03-22",
+        )
+        self.assertEqual(
+            extract_acquisition_date({"source_hdr": "ang20160208t062935_corr_v2m2_img.hdr"}),
+            "2016-02-08",
+        )
+        self.assertEqual(
+            extract_acquisition_date({"source_nc": "/data/EMIT_L2A_RFL_001_20240609T033352_2416103_016.nc"}),
+            "2024-06-09",
+        )
+        self.assertIsNone(extract_acquisition_date({}))
 
 
 if __name__ == "__main__":

@@ -18,7 +18,12 @@ import { computeNarrowbandIndices, getReflectanceAt } from "./spectroscopy/indic
 import { computeContinuumRemoval } from "./spectroscopy/continuum";
 import { classifyEndmemberBucket, computeSubpixelAbundances } from "./spectroscopy/unmixing";
 import { computeSAMClassification, ReferenceSignature } from "./spectroscopy/sam";
-import { handleCopilotStream, validateCopilotPayload } from "./ai/copilot";
+import {
+  DEFAULT_GEMINI_LIVE_MODEL,
+  handleCopilotLiveWebSocket,
+  handleCopilotStream,
+  validateCopilotPayload,
+} from "./ai/copilot";
 
 function sanitizeReflectance(raw: number[]): number[] {
   return raw.map((val) => {
@@ -116,7 +121,7 @@ export default {
           return jsonResponse({ error: "Method not allowed" }, 405);
         }
         const manifest = await getFlightlinesManifest(env);
-        return jsonResponse(manifest, 200, 3600);
+        return jsonResponse(manifest, 200, 60);
       }
 
       // 3. Coordinate Spectrum & Spectroscopy Analysis (O(1) R2 Range or seed JSON)
@@ -417,7 +422,28 @@ export default {
         return new Response(tileRes.png as unknown as BodyInit, { status: 200, headers });
       }
 
-      // 5. Copilot Chat (SSE Stream)
+      // 5a. Copilot Status (Live Voice & Engine Readiness — zero key exposure)
+      if (url.pathname === "/api/copilot/status") {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          return jsonResponse({ error: "Method not allowed" }, 405);
+        }
+        const liveVoiceConfigured = Boolean(env.GEMINI_API_KEY);
+        return jsonResponse({
+          liveVoiceConfigured,
+          textEngine: liveVoiceConfigured ? "gemini" : "workers-ai",
+          liveModel: env.GEMINI_LIVE_MODEL || DEFAULT_GEMINI_LIVE_MODEL,
+        });
+      }
+
+      // 5b. Gemini Live Bidirectional Voice WebSocket Relay
+      if (url.pathname === "/api/copilot/live-ws") {
+        if (request.method !== "GET") {
+          return jsonResponse({ error: "Method not allowed" }, 405);
+        }
+        return await handleCopilotLiveWebSocket(request, env);
+      }
+
+      // 5c. Copilot Multi-Turn Chat & Tool-Calling (SSE Stream)
       if (url.pathname === "/api/copilot/chat") {
         if (request.method !== "POST") {
           return jsonResponse({ error: "Method not allowed" }, 405);

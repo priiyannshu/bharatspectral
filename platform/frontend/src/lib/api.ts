@@ -2,7 +2,8 @@
  * api.ts - Worker API Client for BharatSpectral
  */
 
-import { DiagnosticPayload, FlightlinesManifest, SpecialistRole } from "../types/spectroscopy";
+import { DiagnosticPayload, FlightlinesManifest } from "../types/spectroscopy";
+import { CopilotStatus, MapContextSnapshot, WebGISToolCall } from "../types/copilot";
 
 export const API_BASE =
   import.meta.env.VITE_API_BASE ??
@@ -16,6 +17,15 @@ export function getCogTileUrlTemplate(flightlineId: string, mode: string): strin
   return `${API_BASE}/api/tiles/${encodeURIComponent(flightlineId)}/${encodeURIComponent(mode)}/{z}/{x}/{y}.png`;
 }
 
+export function getCopilotLiveWsUrl(): string {
+  if (API_BASE) {
+    const wsBase = API_BASE.replace(/^http:\/\//i, "ws://").replace(/^https:\/\//i, "wss://");
+    return `${wsBase}/api/copilot/live-ws`;
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}/api/copilot/live-ws`;
+}
+
 export class ApiHttpError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -25,7 +35,7 @@ export class ApiHttpError extends Error {
 }
 
 export async function fetchFlightlines(signal?: AbortSignal): Promise<FlightlinesManifest> {
-  const res = await fetch(`${API_BASE}/api/flightlines`, { signal });
+  const res = await fetch(`${API_BASE}/api/flightlines`, { signal, cache: "no-cache" });
   if (!res.ok) {
     throw new ApiHttpError(`Failed to fetch flightlines manifest: ${res.statusText}`, res.status);
   }
@@ -56,15 +66,30 @@ export async function fetchSpectrum(
   return await res.json();
 }
 
-export async function streamCopilotAdvisory(
-  role: SpecialistRole,
-  telemetry: DiagnosticPayload,
-  query: string | undefined,
-  onChunk: (text: string) => void,
-  onDone: () => void,
-  onError: (err: any) => void,
-  onModelInfo?: (modelName: string) => void
-): Promise<() => void> {
+export async function fetchCopilotStatus(signal?: AbortSignal): Promise<CopilotStatus> {
+  try {
+    const res = await fetch(`${API_BASE}/api/copilot/status`, { signal });
+    if (!res.ok) {
+      return { liveVoiceConfigured: false, textEngine: "workers-ai" };
+    }
+    return await res.json();
+  } catch {
+    return { liveVoiceConfigured: false, textEngine: "workers-ai" };
+  }
+}
+
+export interface StreamCopilotChatOptions {
+  messages: Array<{ role: "user" | "assistant"; content: string }>;
+  mapContext: MapContextSnapshot;
+  telemetry: DiagnosticPayload | null;
+  onChunk: (text: string) => void;
+  onToolCall?: (toolCall: WebGISToolCall) => void;
+  onDone: () => void;
+  onError: (err: Error) => void;
+  onModelInfo?: (modelName: string) => void;
+}
+
+export function streamCopilotChat(opts: StreamCopilotChatOptions): () => void {
   const controller = new AbortController();
 
   (async () => {
@@ -72,17 +97,21 @@ export async function streamCopilotAdvisory(
       const res = await fetch(`${API_BASE}/api/copilot/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role, telemetry, query }),
+        body: JSON.stringify({
+          messages: opts.messages,
+          mapContext: opts.mapContext,
+          telemetry: opts.telemetry,
+        }),
         signal: controller.signal,
       });
 
       if (!res.ok || !res.body) {
-        throw new Error(`Copilot streaming error: ${res.statusText}`);
+        throw new Error(`Copilot streaming error (${res.status}): ${res.statusText}`);
       }
 
       const modelHdr = res.headers.get("X-Copilot-Model");
-      if (modelHdr && onModelInfo) {
-        onModelInfo(modelHdr);
+      if (modelHdr && opts.onModelInfo) {
+        opts.onModelInfo(modelHdr);
       }
 
       const reader = res.body.getReader();
@@ -103,13 +132,17 @@ export async function streamCopilotAdvisory(
 
           const dataStr = trimmed.slice(5).trim();
           if (dataStr === "[DONE]") {
-            onDone();
+            opts.onDone();
             return;
           }
 
           try {
             const parsed = JSON.parse(dataStr);
-            // Handle both Cloudflare OpenAI-compatible chunks and custom response formats
+
+            if (parsed.tool_call && parsed.tool_call.name && opts.onToolCall) {
+              opts.onToolCall(parsed.tool_call as WebGISToolCall);
+            }
+
             const textChunk =
               parsed.response !== undefined
                 ? parsed.response
@@ -120,22 +153,20 @@ export async function streamCopilotAdvisory(
                 : "";
 
             if (textChunk) {
-              onChunk(textChunk);
+              opts.onChunk(String(textChunk));
             }
           } catch {
-            // Raw text fallback
-            onChunk(dataStr);
+            opts.onChunk(dataStr);
           }
         }
       }
-      onDone();
+      opts.onDone();
     } catch (err: any) {
-      if (err.name !== "AbortError") {
-        onError(err);
+      if (err?.name !== "AbortError") {
+        opts.onError(err instanceof Error ? err : new Error(String(err)));
       }
     }
   })();
 
-  // Return cancel function
   return () => controller.abort();
 }

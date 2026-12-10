@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Role 3 · Core WebGIS &amp; Edge API — Platform Developer I: Core WebGIS &amp; Edge API</title>
+<style>
+  :root {
+    --accent: #0369a1;
+    --accent-dark: #0c4a6e;
+    --accent-soft: #f0f9ff;
+    --accent-border: #bae6fd;
+    --ink: #0f172a;
+    --ink-muted: #475569;
+    --border: #e2e8f0;
+    --surface: #f8fafc;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 13mm 14mm 14mm 14mm;
+    @top-left {
+      content: "BHARATSPECTRAL BTP-1  |  ROLE 3 · CORE WEBGIS & EDGE API";
+      font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+      font-size: 7.2pt;
+      font-weight: 700;
+      color: #64748b;
+      letter-spacing: 0.4px;
+    }
+    @top-right {
+      content: "2-MINUTE PRESENTATION & PANEL PREP";
+      font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+      font-size: 7.2pt;
+      font-weight: 600;
+      color: #94a3b8;
+      letter-spacing: 0.4px;
+    }
+    @bottom-left {
+      content: "BharatSpectral · NSUT Geoinformatics";
+      font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+      font-size: 7pt;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+      font-size: 7.5pt;
+      font-weight: 700;
+      color: #0369a1;
+    }
+  }
+
+  @page :first {
+    margin-top: 11mm;
+    @top-left { content: none; }
+    @top-right { content: none; }
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+    font-size: 8.8pt;
+    line-height: 1.42;
+    color: var(--ink);
+  }
+
+  /* Hero Banner */
+  .hero {
+    background: linear-gradient(135deg, var(--accent-dark) 0%, var(--accent) 100%);
+    color: #ffffff;
+    border-radius: 8pt;
+    padding: 13pt 15pt 12pt 15pt;
+    margin-bottom: 10pt;
+  }
+  .hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6pt;
+  }
+  .role-badge {
+    background: rgba(255, 255, 255, 0.2);
+    border: 0.8pt solid rgba(255, 255, 255, 0.45);
+    border-radius: 99pt;
+    padding: 2pt 8.5pt;
+    font-size: 7.5pt;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+  .project-tag {
+    font-size: 7.5pt;
+    font-weight: 600;
+    opacity: 0.9;
+    letter-spacing: 0.3px;
+  }
+  .hero h1 {
+    font-size: 16.5pt;
+    font-weight: 700;
+    line-height: 1.18;
+    margin-bottom: 3.5pt;
+  }
+  .hero-sub {
+    font-size: 9pt;
+    opacity: 0.94;
+    margin-bottom: 8pt;
+  }
+  .pitch-box {
+    background: rgba(255, 255, 255, 0.14);
+    border-left: 2.5pt solid #ffffff;
+    border-radius: 0 4pt 4pt 0;
+    padding: 6pt 9pt;
+    font-size: 8.6pt;
+    line-height: 1.38;
+    margin-bottom: 7pt;
+  }
+  .scope-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4.5pt;
+  }
+  .scope-pill {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 3pt;
+    padding: 2pt 6.5pt;
+    font-size: 7.4pt;
+    font-weight: 600;
+  }
+
+  /* 4 Headline Numbers */
+  .stat-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7pt;
+    margin-bottom: 11pt;
+  }
+  .stat-tile {
+    background: var(--accent-soft);
+    border: 0.9pt solid var(--accent-border);
+    border-radius: 6pt;
+    padding: 7pt 6pt;
+    text-align: center;
+  }
+  .stat-val {
+    font-size: 12.5pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+    line-height: 1.15;
+  }
+  .stat-lbl {
+    font-size: 7.3pt;
+    color: #334155;
+    margin-top: 2pt;
+    line-height: 1.25;
+  }
+
+  /* Section Headers */
+  .sec-head {
+    display: flex;
+    align-items: center;
+    gap: 6pt;
+    border-bottom: 1.5pt solid var(--accent);
+    padding-bottom: 3.5pt;
+    margin-top: 6pt;
+    margin-bottom: 7pt;
+    break-after: avoid;
+  }
+  .sec-num {
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 8pt;
+    font-weight: 700;
+    padding: 1.5pt 6pt;
+    border-radius: 3pt;
+  }
+  .sec-title {
+    font-size: 11.2pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+  }
+  .sec-lead {
+    font-size: 8.5pt;
+    color: var(--ink-muted);
+    margin-bottom: 8pt;
+  }
+
+  /* Plain-English Concept Cards (2x2) */
+  .primer-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8pt;
+  }
+  .primer-card {
+    background: #ffffff;
+    border: 0.8pt solid var(--border);
+    border-top: 2.2pt solid var(--accent);
+    border-radius: 5.5pt;
+    padding: 8pt 9pt;
+    break-inside: avoid;
+  }
+  .primer-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4pt;
+    margin-bottom: 4.5pt;
+  }
+  .primer-term {
+    font-size: 9.4pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+  }
+  .primer-tag {
+    font-size: 6.9pt;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 0.5pt solid var(--accent-border);
+    border-radius: 99pt;
+    padding: 1pt 5.5pt;
+    white-space: nowrap;
+  }
+  .primer-desc {
+    font-size: 8.4pt;
+    color: #1e293b;
+    margin-bottom: 5pt;
+    line-height: 1.38;
+  }
+  .primer-anchor {
+    font-size: 8pt;
+    color: #334155;
+    background: var(--surface);
+    border-left: 2.2pt solid var(--accent);
+    padding: 3.5pt 6pt;
+    border-radius: 0 3pt 3pt 0;
+    line-height: 1.34;
+  }
+
+  /* Page Break Utility */
+  .page-break {
+    page-break-before: always;
+    break-before: page;
+  }
+
+  /* Diagram Box */
+  .diagram-box {
+    background: #ffffff;
+    border: 0.8pt solid var(--border);
+    border-radius: 6pt;
+    padding: 6pt 7pt 5pt 7pt;
+    margin-bottom: 7pt;
+    break-inside: avoid;
+  }
+  .diagram-cap {
+    font-size: 7.5pt;
+    color: var(--ink-muted);
+    margin-top: 3pt;
+    text-align: center;
+  }
+
+  /* Handoff Cards */
+  .handoff-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7pt;
+    margin-bottom: 9pt;
+  }
+  .handoff-card {
+    background: var(--surface);
+    border: 0.8pt solid var(--border);
+    border-radius: 5pt;
+    padding: 6.5pt 8.5pt;
+    break-inside: avoid;
+  }
+  .handoff-card.out {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+  }
+  .handoff-title {
+    font-size: 8.2pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+    margin-bottom: 4pt;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .handoff-card ul {
+    padding-left: 11pt;
+    font-size: 8pt;
+    line-height: 1.34;
+  }
+  .handoff-card li {
+    margin-bottom: 2.5pt;
+  }
+
+  /* 2-Minute Presentation Talking Points */
+  .present-card {
+    background: var(--accent-soft);
+    border: 1pt solid var(--accent-border);
+    border-radius: 6pt;
+    padding: 8pt 9.5pt;
+    break-inside: avoid;
+  }
+  .present-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6pt;
+  }
+  .present-title {
+    font-size: 9.8pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+  }
+  .present-tag {
+    font-size: 7pt;
+    font-weight: 700;
+    background: var(--accent);
+    color: #ffffff;
+    padding: 1.5pt 6.5pt;
+    border-radius: 99pt;
+  }
+  .beat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6pt;
+  }
+  .beat-card {
+    background: #ffffff;
+    border: 0.7pt solid var(--accent-border);
+    border-radius: 5pt;
+    padding: 6pt 7.5pt;
+    break-inside: avoid;
+  }
+  .beat-head {
+    display: flex;
+    align-items: center;
+    gap: 5pt;
+    margin-bottom: 4pt;
+  }
+  .beat-num {
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 7pt;
+    font-weight: 700;
+    padding: 1pt 4.5pt;
+    border-radius: 3pt;
+    white-space: nowrap;
+  }
+  .beat-title {
+    font-size: 8.3pt;
+    font-weight: 700;
+    color: var(--ink);
+    flex: 1;
+    line-height: 1.2;
+  }
+  .beat-time {
+    font-size: 6.9pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+    background: var(--accent-soft);
+    padding: 0.8pt 4pt;
+    border-radius: 3pt;
+    white-space: nowrap;
+  }
+  .beat-bullets {
+    padding-left: 11pt;
+    font-size: 7.9pt;
+    color: #1e293b;
+    line-height: 1.34;
+  }
+  .beat-bullets li {
+    margin-bottom: 2.2pt;
+  }
+  .handoff-line {
+    margin-top: 6.5pt;
+    padding-top: 5pt;
+    border-top: 0.8pt dashed var(--accent);
+    font-size: 8.1pt;
+    color: var(--accent-dark);
+    line-height: 1.35;
+  }
+
+  /* High-Level Panel Q&A */
+  .qa-card {
+    background: #ffffff;
+    border: 0.8pt solid var(--border);
+    border-left: 2.5pt solid var(--accent);
+    border-radius: 5pt;
+    padding: 7pt 9pt;
+    margin-bottom: 7pt;
+    break-inside: avoid;
+  }
+  .qa-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 5.5pt;
+    margin-bottom: 3.5pt;
+  }
+  .qa-num {
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 7.3pt;
+    font-weight: 700;
+    padding: 1pt 4.5pt;
+    border-radius: 3pt;
+    flex-shrink: 0;
+  }
+  .qa-q {
+    font-size: 8.9pt;
+    font-weight: 700;
+    color: var(--ink);
+    flex: 1;
+    line-height: 1.28;
+  }
+  .qa-cat {
+    font-size: 6.8pt;
+    font-weight: 700;
+    color: var(--ink-muted);
+    background: #f1f5f9;
+    padding: 1pt 5pt;
+    border-radius: 3pt;
+    white-space: nowrap;
+  }
+  .qa-ans {
+    font-size: 8.3pt;
+    line-height: 1.38;
+    color: #1e293b;
+    padding-left: 2pt;
+  }
+  .qa-trap {
+    margin-top: 4pt;
+    background: #fef2f2;
+    border-left: 2.2pt solid #dc2626;
+    color: #991b1b;
+    padding: 2.5pt 6pt;
+    border-radius: 0 3pt 3pt 0;
+    font-size: 7.6pt;
+  }
+
+  /* 30-Second Closing Summary */
+  .closer-box {
+    margin-top: 8pt;
+    background: var(--accent-soft);
+    border: 0.9pt solid var(--accent-border);
+    border-left: 3.5pt solid var(--accent);
+    border-radius: 0 6pt 6pt 0;
+    padding: 8pt 10pt;
+    font-size: 8.5pt;
+    line-height: 1.4;
+    color: var(--accent-dark);
+    break-inside: avoid;
+  }
+</style>
+</head>
+<body>
+
+  <!-- PAGE 1: ROLE OVERVIEW, 4 HEADLINE NUMBERS & PLAIN-ENGLISH CONCEPTS -->
+  <div class="hero">
+    <div class="hero-top">
+      <span class="role-badge">Role 3 · Core WebGIS &amp; Edge API</span>
+      <span class="project-tag">BharatSpectral · BTP-1 Presentation Pack</span>
+    </div>
+    <h1>Platform Developer I: Core WebGIS &amp; Edge API</h1>
+    <div class="hero-sub">Zero-Server Serverless Delivery &amp; Interactive Map Workstation for Pan-India Hyperspectral Exploration</div>
+    <div class="pitch-box"><strong>1-Sentence Summary:</strong> I built BharatSpectral's live web platform and serverless edge backend: a tiny 27 KiB cloud edge engine that fetches single-pixel spectra and streams map tiles on demand at zero hosting cost, paired with a smooth 60 fps interactive map and 425-band curve inspector.</div>
+    <div class="scope-row"><span class="scope-pill">Zero-Server Cloud Edge</span><span class="scope-pill">On-Demand Pixel &amp; Tile Reads</span><span class="scope-pill">4 Interactive Map Modes</span><span class="scope-pill">60 fps WebGIS Workstation</span><span class="scope-pill">425-Band Curve Plotter</span><span class="scope-pill">3-Tab Pixel Inspector</span></div>
+  </div>
+
+  <div class="stat-strip">
+    
+        <div class="stat-tile">
+          <div class="stat-val">$0</div>
+          <div class="stat-lbl">Monthly Server Cost (Fully Serverless Edge)</div>
+        </div>
+        
+        <div class="stat-tile">
+          <div class="stat-val">27 KiB</div>
+          <div class="stat-lbl">Tiny Compressed Backend Engine Size</div>
+        </div>
+        
+        <div class="stat-tile">
+          <div class="stat-val">4</div>
+          <div class="stat-lbl">Instant Map Views (RGB, Infrared, Health, Residue)</div>
+        </div>
+        
+        <div class="stat-tile">
+          <div class="stat-val">60 fps</div>
+          <div class="stat-lbl">Smooth Map Panning &amp; Linked Spectrum Plotter</div>
+        </div>
+        
+  </div>
+
+  <div class="sec-head">
+    <span class="sec-num">01</span>
+    <span class="sec-title">Key Concepts in Plain English</span>
+  </div>
+  <p class="sec-lead">Normally, serving hyperspectral maps online requires expensive 24/7 cloud servers. Four design choices let us run everything fast and free.</p>
+  <div class="primer-grid">
+    
+        <div class="primer-card">
+          <div class="primer-top">
+            <span class="primer-term">Serverless Edge Computing</span>
+            <span class="primer-tag">Zero Servers</span>
+          </div>
+          <p class="primer-desc">Instead of renting a heavy 24/7 virtual machine that sits idle most of the day, serverless edge functions wake up in milliseconds near the user and run only during a request.</p>
+          <p class="primer-anchor"><strong>In our project:</strong> Our entire edge backend shrinks to ~27 KiB compressed and connects straight to our cloud storage bucket for instant, zero-cost global delivery.</p>
+        </div>
+        
+        <div class="primer-card">
+          <div class="primer-top">
+            <span class="primer-term">Byte-Range Pixel Slicing</span>
+            <span class="primer-tag">Instant Clicks</span>
+          </div>
+          <p class="primer-desc">Instead of downloading a 500 MB image file just to inspect one farm plot, byte-range requests ask storage for only the exact few hundred bytes belonging to that spot.</p>
+          <p class="primer-anchor"><strong>In our project:</strong> Clicking any pixel on the map fetches just ~850 bytes (or ~570 bytes for EMIT) and returns its complete spectral diagnostics immediately.</p>
+        </div>
+        
+        <div class="primer-card">
+          <div class="primer-top">
+            <span class="primer-term">On-Demand Map Tile Streaming</span>
+            <span class="primer-tag">Smooth Zooming</span>
+          </div>
+          <p class="primer-desc">Web maps divide imagery into a grid of small 256×256 tiles across zoom levels so the browser only loads the piece of India currently on screen.</p>
+          <p class="primer-anchor"><strong>In our project:</strong> Our edge engine decodes compressed map tiles directly from cloud storage and caches them in browsers and edge nodes, with automatic fallback images if needed.</p>
+        </div>
+        
+        <div class="primer-card">
+          <div class="primer-top">
+            <span class="primer-term">Linked Map &amp; Curve Workstation</span>
+            <span class="primer-tag">Clean UX</span>
+          </div>
+          <p class="primer-desc">Scientific tools often clutter the screen with overlapping popups that hide the satellite imagery underneath.</p>
+          <p class="primer-anchor"><strong>In our project:</strong> A docked 3-tab inspection card (Spectrum, Mix, Indices) connects via a smooth leader line to the clicked ground spot while keeping the map swath completely clear.</p>
+        </div>
+        
+  </div>
+
+  <!-- PAGE 2: PIPELINE CONTEXT & 2-MINUTE PRESENTATION TALKING POINTS -->
+  <div class="page-break"></div>
+  <div class="sec-head" style="margin-top:0;">
+    <span class="sec-num">02</span>
+    <span class="sec-title">Where Your Role Fits in BharatSpectral</span>
+  </div>
+  <div class="diagram-box">
+    <svg viewBox="0 0 692 146" width="100%" xmlns="http://www.w3.org/2000/svg"><rect x="10" y="14" width="144" height="90" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/><rect x="17" y="22" width="48" height="15" rx="7.5" fill="#64748b"/><text x="41" y="32.5" text-anchor="middle" font-size="7.6" font-weight="700" fill="#ffffff" font-family="Liberation Sans, DejaVu Sans, sans-serif">ROLE 1</text><text x="17" y="52" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">Data Acquisition &amp;</text><text x="17" y="65" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">Cloud Preparation</text><text x="17" y="82" font-size="7.5" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">NASA AVIRIS-NG &amp; EMIT</text><text x="17" y="94" font-size="7.4" font-weight="600" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Cleaned cubes + map tiles</text><rect x="186" y="14" width="144" height="90" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/><rect x="193" y="22" width="48" height="15" rx="7.5" fill="#64748b"/><text x="217" y="32.5" text-anchor="middle" font-size="7.6" font-weight="700" fill="#ffffff" font-family="Liberation Sans, DejaVu Sans, sans-serif">ROLE 2</text><text x="193" y="52" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">Spectroscopy Engine</text><text x="193" y="65" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">&amp; Audit Validation</text><text x="193" y="82" font-size="7.5" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Physics-based crop/soil</text><text x="193" y="94" font-size="7.4" font-weight="600" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">7 indices, mix &amp; audits</text><rect x="359" y="11" width="150" height="96" rx="10" fill="none" stroke="#bae6fd" stroke-width="3"/><rect x="362" y="14" width="144" height="90" rx="8" fill="#f0f9ff" stroke="#0369a1" stroke-width="2.2"/><rect x="369" y="22" width="48" height="15" rx="7.5" fill="#0369a1"/><text x="393" y="32.5" text-anchor="middle" font-size="7.6" font-weight="700" fill="#ffffff" font-family="Liberation Sans, DejaVu Sans, sans-serif">ROLE 3</text><text x="499" y="32.5" text-anchor="end" font-size="7" font-weight="700" fill="#0369a1" font-family="Liberation Sans, DejaVu Sans, sans-serif">YOUR PART</text><text x="369" y="52" font-size="9.6" font-weight="700" fill="#0c4a6e" font-family="Liberation Sans, DejaVu Sans, sans-serif">Core WebGIS &amp;</text><text x="369" y="65" font-size="9.6" font-weight="700" fill="#0c4a6e" font-family="Liberation Sans, DejaVu Sans, sans-serif">Serverless Delivery</text><text x="369" y="82" font-size="7.5" fill="#1e293b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Zero-server cloud edge</text><text x="369" y="94" font-size="7.4" font-weight="600" fill="#1e293b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Interactive map &amp; curves</text><rect x="538" y="14" width="144" height="90" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/><rect x="545" y="22" width="48" height="15" rx="7.5" fill="#64748b"/><text x="569" y="32.5" text-anchor="middle" font-size="7.6" font-weight="700" fill="#ffffff" font-family="Liberation Sans, DejaVu Sans, sans-serif">ROLE 4</text><text x="545" y="52" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">AI Copilot &amp;</text><text x="545" y="65" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">Field Reporting</text><text x="545" y="82" font-size="7.5" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">English &amp; Hinglish voice</text><text x="545" y="94" font-size="7.4" font-weight="600" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Guided map + PDF report</text><line x1="156" y1="59.0" x2="181" y2="59.0" stroke="#475569" stroke-width="1.5"/><polygon points="180,55.5 185,59.0 180,62.5" fill="#475569"/><text x="170.0" y="52.0" text-anchor="middle" font-size="6.3" font-weight="700" fill="#475569" font-family="Liberation Sans, DejaVu Sans, sans-serif">Cubes</text><line x1="332" y1="59.0" x2="357" y2="59.0" stroke="#475569" stroke-width="1.5"/><polygon points="356,55.5 361,59.0 356,62.5" fill="#475569"/><text x="346.0" y="52.0" text-anchor="middle" font-size="6.3" font-weight="700" fill="#475569" font-family="Liberation Sans, DejaVu Sans, sans-serif">Physics</text><line x1="508" y1="59.0" x2="533" y2="59.0" stroke="#475569" stroke-width="1.5"/><polygon points="532,55.5 537,59.0 532,62.5" fill="#475569"/><text x="522.0" y="52.0" text-anchor="middle" font-size="6.3" font-weight="700" fill="#475569" font-family="Liberation Sans, DejaVu Sans, sans-serif">WebGIS</text><rect x="10" y="116" width="672" height="22" rx="5" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.9"/><text x="346" y="130" text-anchor="middle" font-size="8" font-weight="600" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">Shared Platform: 36 Pan-India Corridors (4 Airborne AVIRIS-NG + 32 Spaceborne EMIT)  |  $0 Serverless Hosting</text></svg>
+    <div class="diagram-cap">Role 3 connects cloud storage (Role 1) and physics math (Role 2) into a fast, live browser WebGIS for users and Role 4.</div>
+  </div>
+
+  <div class="handoff-grid">
+    <div class="handoff-card">
+      <div class="handoff-title">What Comes In (From Roles 1 &amp; 2)</div>
+      <ul><li><strong>Cloud Storage Archive (Role 1):</strong> Pixel cubes, map tile pyramids, fallback overlays, and pan-India corridor footprints.</li><li><strong>Spectroscopy Engine (Role 2):</strong> Imported directly inside the edge backend so every clicked pixel gets live indices, unmixing, and matching.</li><li><strong>India & State Boundaries:</strong> Clean national and state outlines displayed at the pan-India overview.</li></ul>
+    </div>
+    <div class="handoff-card out">
+      <div class="handoff-title">What You Deliver (To Users &amp; Role 4)</div>
+      <ul><li><strong>Live Public WebGIS:</strong> Interactive map of all 36 Indian corridors with Dark/Satellite basemaps and 4 instant band views.</li><li><strong>3-Tab Pixel Telemetry:</strong> Full spectral curve plot (with water-vapor gaps), 100%-rounded material mix bars, and 7 index gauges.</li><li><strong>Clean Control Hooks for AI:</strong> Exposes map layers, active pixel telemetry, and chart highlights so Role 4's Copilot can drive the UI.</li></ul>
+    </div>
+  </div>
+
+  <div class="sec-head" style="margin-top:2pt;">
+    <span class="sec-num">03</span>
+    <span class="sec-title">Your 2-Minute Presentation (Static Slides)</span>
+  </div>
+  <div class="present-card">
+    <div class="present-head">
+      <span class="present-title">Slide-by-Slide Bulleted Talking Points</span>
+      <span class="present-tag">2 MIN TOTAL · ~30 SEC PER SLIDE</span>
+    </div>
+    <div class="beat-grid">
+      
+        <div class="beat-card">
+          <div class="beat-head">
+            <span class="beat-num">Slide 1</span>
+            <span class="beat-title">Eliminating Expensive GIS Servers</span>
+            <span class="beat-time">0:00 – 0:30</span>
+          </div>
+          <ul class="beat-bullets">
+            <li>Traditional hyperspectral portals need costly, always-on GIS servers just to slice pixels and serve map tiles.</li><li>BharatSpectral runs completely serverless at <strong>$0 hosting cost</strong> using a tiny <strong>27 KiB</strong> cloud edge backend.</li><li>Gives any student, researcher, or agency instant browser access with no software to install.</li>
+          </ul>
+        </div>
+        
+        <div class="beat-card">
+          <div class="beat-head">
+            <span class="beat-num">Slide 2</span>
+            <span class="beat-title">How One Click Stays Instant Regardless of File Size</span>
+            <span class="beat-time">0:30 – 1:00</span>
+          </div>
+          <ul class="beat-bullets">
+            <li>Clicking a farm plot reads only the exact <strong>~850 bytes</strong> for that pixel—constant speed whether a corridor is 100 MB or 10 GB.</li><li>Panning and zooming stream only the visible 256×256 map tiles, cached automatically at the network edge.</li><li>Smart boundary checks reject empty margins around rotated flight strips instead of showing fake zeros.</li>
+          </ul>
+        </div>
+        
+        <div class="beat-card">
+          <div class="beat-head">
+            <span class="beat-num">Slide 3</span>
+            <span class="beat-title">The Interactive WebGIS Workstation</span>
+            <span class="beat-time">1:00 – 1:30</span>
+          </div>
+          <ul class="beat-bullets">
+            <li>Opens on a pan-India overview showing all 36 corridors, searchable by state or sensor.</li><li>Users can switch cleanly across <strong>4 spectral views</strong>: True Color, Color Infrared, Red-Edge Crop Health, and Residue/Tillage.</li><li>A floating, unobstructed layout keeps the satellite swath front and center at 60 fps.</li>
+          </ul>
+        </div>
+        
+        <div class="beat-card">
+          <div class="beat-head">
+            <span class="beat-num">Slide 4</span>
+            <span class="beat-title">Inspecting the 425-Band Fingerprint &amp; Handoff</span>
+            <span class="beat-time">1:30 – 2:00</span>
+          </div>
+          <ul class="beat-bullets">
+            <li>Clicking a field opens a linked 3-tab panel showing the <strong>Spectrum curve</strong>, <strong>Sub-pixel Mix</strong>, and <strong>7 Indices</strong>.</li><li>The high-resolution plotter overlays hull baselines, absorption dips, and Indian reference curves with clean gaps over noisy water bands.</li><li>Passes live pixel telemetry cleanly to Role 4's AI Copilot and report generator.</li>
+          </ul>
+        </div>
+        
+    </div>
+    <div class="handoff-line"><strong>Handoff to Next Speaker:</strong> "So anyone can now explore 36 Indian corridors and inspect 425-band curves in milliseconds—but raw wavelengths and indices are still hard for non-specialists to interpret. Role 4 turns these live numbers into bilingual voice guidance and instant PDF field reports."</div>
+  </div>
+
+  <!-- PAGE 3: HIGH-LEVEL PANEL Q&A & 30-SECOND CLOSER -->
+  <div class="page-break"></div>
+  <div class="sec-head" style="margin-top:0;">
+    <span class="sec-num">04</span>
+    <span class="sec-title">Panel Q&amp;A — Common "Why &amp; What" Questions</span>
+  </div>
+  <p class="sec-lead">High-level questions the panel is most likely to ask after your 2-minute segment, answered clearly without unnecessary code jargon.</p>
+  
+        <div class="qa-card">
+          <div class="qa-head">
+            <span class="qa-num">Q1</span>
+            <span class="qa-q">Why didn&#x27;t you use standard GIS servers like GeoServer or a Python backend for map tiles?</span>
+            <span class="qa-cat">Architecture</span>
+          </div>
+          <div class="qa-ans">Dedicated GIS servers require always-on cloud machines with recurring monthly costs and slow cold starts. Building a lightweight edge tile and pixel reader lets us serve live maps globally at <strong>$0 hosting cost</strong>.</div>
+          
+        </div>
+        
+        <div class="qa-card">
+          <div class="qa-head">
+            <span class="qa-num">Q2</span>
+            <span class="qa-q">What happens if dozens of reviewers open the live website at the exact same time?</span>
+            <span class="qa-cat">Scalability</span>
+          </div>
+          <div class="qa-ans">Static web pages and map tiles are heavily cached across the global CDN, edge functions scale automatically per request, and our cloud storage bucket charges <strong>$0 for bandwidth egress</strong>.</div>
+          
+        </div>
+        
+        <div class="qa-card">
+          <div class="qa-head">
+            <span class="qa-num">Q3</span>
+            <span class="qa-q">What happens if someone clicks the empty black corner outside a tilted airborne flight strip?</span>
+            <span class="qa-cat">Data Accuracy</span>
+          </div>
+          <div class="qa-ans">Airborne paths are tilted rectangles, so their bounding box has empty corners. Our map checks the exact tilted boundary first and cleanly reports a <strong>nodata notice</strong> if a pixel has no imagery, never plotting fake zeros.</div>
+          
+        </div>
+        
+        <div class="qa-card">
+          <div class="qa-head">
+            <span class="qa-num">Q4</span>
+            <span class="qa-q">Why do the sub-pixel material bars always add up to exactly 100%?</span>
+            <span class="qa-cat">UI Clarity</span>
+          </div>
+          <div class="qa-ans">Naive rounding (like rounding 33.4%, 33.4%, 33.2% to 33%, 33%, 33%) leaves 99%, which confuses users. We distribute rounding remainders cleanly so displayed material shares always sum to <strong>100%</strong>.</div>
+          
+        </div>
+        
+        <div class="qa-card">
+          <div class="qa-head">
+            <span class="qa-num">Q5</span>
+            <span class="qa-q">Does the WebGIS still work if the AI Copilot is turned off or unavailable?</span>
+            <span class="qa-cat">Modularity</span>
+          </div>
+          <div class="qa-ans">Yes, 100%. Role 3's map, corridor search, 4 spectral views, and 3-tab pixel inspector run completely standalone; Role 4 simply plugs into clean UI hooks on top.</div>
+          <div class="qa-trap"><strong>KEEP IN MIND:</strong> If asked deep questions about AI audio streaming or PDF internals, keep your answer high-level and defer details to Role 4.</div>
+        </div>
+        
+
+  <div class="closer-box">
+    <strong>30-Second Closing Takeaway:</strong> Role 3 replaces heavy, costly GIS servers with a 27 KiB serverless edge engine and a 60 fps browser WebGIS that streams 36 Indian corridors and 425-band pixel curves at zero hosting cost.
+  </div>
+
+</body>
+</html>

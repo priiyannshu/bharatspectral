@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 270" width="660" height="270" style="font-family:'Liberation Sans', Arial, sans-serif;background:#ffffff;"><text x="330.0" y="20" text-anchor="middle" font-size="13" font-weight="bold" fill="#111">(b) FCLS Abundance RMSE by Parcel Regime</text>
+<rect x="72" y="38" width="560" height="174" fill="#fcfcfc" stroke="#333" stroke-width="1.2"/>
+<rect x="72" y="76.1" width="560" height="54.4" fill="#fef08a" fill-opacity="0.55"/>
+<text x="82" y="91.1" font-size="9.5" font-weight="bold" fill="#854d0e">Non-Linear Scattering Breakdown Zone (0.15–0.25)</text>
+<line x1="72" y1="212.0" x2="632" y2="212.0" stroke="#e5e7eb" stroke-width="0.8"/>
+<text x="65" y="215.5" text-anchor="end" font-size="10" fill="#333">0.00</text>
+<line x1="72" y1="184.8" x2="632" y2="184.8" stroke="#e5e7eb" stroke-width="0.8"/>
+<text x="65" y="188.3" text-anchor="end" font-size="10" fill="#333">0.05</text>
+<line x1="72" y1="157.6" x2="632" y2="157.6" stroke="#e5e7eb" stroke-width="0.8"/>
+<text x="65" y="161.1" text-anchor="end" font-size="10" fill="#333">0.10</text>
+<line x1="72" y1="130.4" x2="632" y2="130.4" stroke="#e5e7eb" stroke-width="0.8"/>
+<text x="65" y="133.9" text-anchor="end" font-size="10" fill="#333">0.15</text>
+<line x1="72" y1="103.2" x2="632" y2="103.2" stroke="#e5e7eb" stroke-width="0.8"/>
+<text x="65" y="106.8" text-anchor="end" font-size="10" fill="#333">0.20</text>
+<line x1="72" y1="76.1" x2="632" y2="76.1" stroke="#e5e7eb" stroke-width="0.8"/>
+<text x="65" y="79.6" text-anchor="end" font-size="10" fill="#333">0.25</text>
+<line x1="72" y1="48.9" x2="632" y2="48.9" stroke="#e5e7eb" stroke-width="0.8"/>
+<text x="65" y="52.4" text-anchor="end" font-size="10" fill="#333">0.30</text>
+<text x="22" y="125.0" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#111" transform="rotate(-90 22 125.0)">Abundance RMSE (RMSE_A)</text>
+<rect x="123.3" y="208.0" width="84" height="4.0" fill="#16a34a" fill-opacity="0.88" stroke="#111" stroke-width="1.0"/>
+<text x="165.3" y="202.0" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#111">0.004</text>
+<text x="165.3" y="229" text-anchor="middle" font-size="10" fill="#111">Homogeneous Core Parcel</text>
+<rect x="310.0" y="133.6" width="84" height="78.4" fill="#d97706" fill-opacity="0.88" stroke="#111" stroke-width="1.0"/>
+<text x="352.0" y="127.6" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#111">0.144</text>
+<text x="352.0" y="229" text-anchor="middle" font-size="10" fill="#111">Scene Mean (Mixed)</text>
+<rect x="496.7" y="61.1" width="84" height="150.9" fill="#dc2626" fill-opacity="0.88" stroke="#111" stroke-width="1.0"/>
+<text x="538.7" y="55.1" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#111">0.278</text>
+<text x="538.7" y="229" text-anchor="middle" font-size="10" fill="#111">Intercropped Boundary</text>
+<text x="352.0" y="248" text-anchor="middle" font-size="9.8" font-style="italic" fill="#475569">54.2% of mixed pixels exceed linear reconstruction threshold</text></svg>

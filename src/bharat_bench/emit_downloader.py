@@ -194,10 +194,10 @@ INDIA_EMIT_ZONES: Dict[str, Dict[str, object]] = {
         "preferred_months": [1, 2, 3, 10, 11, 12],
     },
     "delhi_nsut_west_emit": {
-        "name": "Delhi NSUT West Campus (Jaffarpur-Najafgarh) EMIT L2A Corridor (285-Band)",
-        "bbox": [76.60, 28.35, 77.25, 28.85],
-        "agro_zone": "Trans-Gangetic Peri-Urban Belt (NSUT West Campus / Najafgarh)",
-        "primary_diagnostic": "Peri-Urban Cropland, Najafgarh Drain & Urban-Agri Contrast (60m GSD)",
+        "name": "Aravalli Foothills NCR (Manesar-Bhiwadi) EMIT L2A Corridor (285-Band)",
+        "bbox": [76.60, 27.80, 77.25, 28.45],
+        "agro_zone": "Trans-Gangetic Peri-Urban Belt (Aravalli Foothills NCR / Manesar-Bhiwadi)",
+        "primary_diagnostic": "Peri-Urban Cropland, Aravalli Scrub & Industrial-Agri Contrast (60m GSD)",
         "preferred_months": [1, 2, 3, 10, 11, 12],
     },
     "jk_kashmir_emit": {

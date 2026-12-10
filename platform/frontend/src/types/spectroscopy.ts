@@ -128,5 +128,4 @@ export interface FlightlinesManifest {
 }
 
 export type BandRenderingMode = "rgb" | "cir" | "ndre" | "ndti";
-export type SpecialistRole = "farmer" | "agronomist" | "admin";
 export type BasemapMode = "dark" | "satellite";

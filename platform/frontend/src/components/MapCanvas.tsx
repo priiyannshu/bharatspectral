@@ -1,23 +1,42 @@
 /**
  * MapCanvas.tsx - 100% Viewport MapLibre GL Geospatial Engine
- * Displays national/state boundaries, calibrated flightlines corridors,
- * dynamic band rendering modes, and precision coordinate inspection.
+ * Launches at India Overview with glowing corridor beacons, subtle active-corridor
+ * spotlight masking, dynamic COG/PNG overlays, and zero-re-render cursor tracking.
  */
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import maplibregl, { Map as MapLibreMap, Marker } from "maplibre-gl";
 import { BandRenderingMode, BasemapMode, FlightlineFeature, FlightlinesManifest } from "../types/spectroscopy";
 import { getCogTileUrlTemplate, getOverlayImageUrl } from "../lib/api";
+import { formatBeaconLabel } from "../lib/corridor_names";
+import {
+  AVIRIS_CORRIDOR_FLY_ZOOM,
+  computeZoomFor30KmScale,
+  EMIT_CORRIDOR_FLY_ZOOM,
+  INDIA_OVERVIEW_CENTER,
+  INDIA_OVERVIEW_ZOOM,
+} from "../lib/camera_choreography";
+
+export {
+  AVIRIS_CORRIDOR_FLY_ZOOM,
+  computeZoomFor30KmScale,
+  EMIT_CORRIDOR_FLY_ZOOM,
+  INDIA_OVERVIEW_CENTER,
+  INDIA_OVERVIEW_ZOOM,
+};
 
 interface MapCanvasProps {
   manifest: FlightlinesManifest | null;
-  selectedFlightlineId: string;
+  activeFlightlineId: string | null;
   selectedCoord: { lat: number; lon: number } | null;
+  onSelectCorridor: (flightlineId: string) => void;
   onSelectPixel: (lat: number, lon: number, flightlineId: string) => void;
+  onMapClick?: () => void;
+  onOutsideSwathClick?: () => void;
+  onMapReady?: (map: MapLibreMap | null) => void;
   basemapMode: BasemapMode;
-  bandMode: BandRenderingMode;
+  corridorBandModes: Record<string, BandRenderingMode>;
   opacity: number;
-  centerTrigger?: number;
 }
 
 const CARTO_API_KEY = "cb1_4s1w_1_71402736b23141ec84d29e44";
@@ -85,37 +104,120 @@ function getFeatureRing(fl: FlightlineFeature): number[][] {
   ];
 }
 
+function getSpotlightHoleRing(fl: FlightlineFeature): number[][] {
+  const corr = fl.properties.corridor_corners_lonlat;
+  let ring: number[][];
+  if (corr && corr.length === 4) {
+    ring = [corr[0], corr[1], corr[2], corr[3], corr[0]];
+  } else {
+    ring = getFeatureRing(fl);
+  }
+  // Ensure closed ring
+  const pts =
+    ring.length >= 4 &&
+    ring[0][0] === ring[ring.length - 1][0] &&
+    ring[0][1] === ring[ring.length - 1][1]
+      ? [...ring]
+      : [...ring, ring[0]];
+  // Ensure clockwise winding for GeoJSON polygon hole inside CCW outer ring
+  let area2 = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    area2 += pts[i][0] * pts[i + 1][1] - pts[i + 1][0] * pts[i][1];
+  }
+  return area2 > 0 ? pts.reverse() : pts;
+}
+
+function buildSpotlightMaskGeoJson(activeFl: FlightlineFeature | null) {
+  if (!activeFl) {
+    return { type: "FeatureCollection", features: [] };
+  }
+  const outerRing = [
+    [-180, -85],
+    [180, -85],
+    [180, 85],
+    [-180, 85],
+    [-180, -85],
+  ];
+  const holeRing = getSpotlightHoleRing(activeFl);
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: {
+          type: "Polygon",
+          coordinates: [outerRing, holeRing],
+        },
+        properties: { id: activeFl.id },
+      },
+    ],
+  };
+}
+
 export const MapCanvas: React.FC<MapCanvasProps> = ({
   manifest,
-  selectedFlightlineId,
+  activeFlightlineId,
   selectedCoord,
+  onSelectCorridor,
   onSelectPixel,
+  onMapClick,
+  onOutsideSwathClick,
+  onMapReady,
   basemapMode,
-  bandMode,
+  corridorBandModes,
   opacity,
-  centerTrigger = 0,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markerRef = useRef<Marker | null>(null);
+  const beaconMarkersRef = useRef<Map<string, Marker>>(new Map());
+  const cursorCoordRef = useRef<HTMLSpanElement | null>(null);
   const styleReadyRef = useRef(false);
   const overlayStatusRef = useRef<Map<string, "ok" | "missing">>(new Map());
+  const appliedRasterModeRef = useRef<Map<string, BandRenderingMode>>(new Map());
 
-  // Fresh refs to prevent stale closure bugs inside event listeners
+  // Fresh refs to avoid stale closures inside MapLibre listeners
   const manifestRef = useRef(manifest);
   manifestRef.current = manifest;
+
+  const activeFlIdRef = useRef(activeFlightlineId);
+  activeFlIdRef.current = activeFlightlineId;
+
+  const onSelectCorridorRef = useRef(onSelectCorridor);
+  onSelectCorridorRef.current = onSelectCorridor;
 
   const onSelectPixelRef = useRef(onSelectPixel);
   onSelectPixelRef.current = onSelectPixel;
 
-  const bandModeRef = useRef(bandMode);
-  bandModeRef.current = bandMode;
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
+
+  const onOutsideSwathClickRef = useRef(onOutsideSwathClick);
+  onOutsideSwathClickRef.current = onOutsideSwathClick;
+
+  const corridorBandModesRef = useRef(corridorBandModes);
+  corridorBandModesRef.current = corridorBandModes;
 
   const opacityRef = useRef(opacity);
   opacityRef.current = opacity;
 
   const basemapModeRef = useRef(basemapMode);
   basemapModeRef.current = basemapMode;
+
+  const syncBeaconVisibility = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const zoom = map.getZoom();
+    const activeId = activeFlIdRef.current;
+    beaconMarkersRef.current.forEach((marker, id) => {
+      const el = marker.getElement();
+      // Keep corridor location name pills visible in India overview and when zoomed out (< 7.2).
+      // Only hide the active corridor's own center beacon while zoomed closely into its swath (>= 7.2)
+      // so the raster and cyan parcel reticle remain unobstructed.
+      const hideActiveCenter = activeId !== null && id === activeId && zoom >= 7.2;
+      el.style.display = hideActiveCenter ? "none" : "block";
+    });
+  }, []);
 
   const ensureBoundaryLayers = (map: MapLibreMap) => {
     if (!map.getSource("india-boundary")) {
@@ -128,9 +230,9 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         type: "line",
         source: "india-boundary",
         paint: {
-          "line-color": "#38bdf8",
-          "line-width": 1.6,
-          "line-opacity": 0.5,
+          "line-color": "rgba(244, 244, 246, 0.42)",
+          "line-width": 1.35,
+          "line-opacity": 0.65,
         },
       });
     }
@@ -145,10 +247,26 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         type: "line",
         source: "states-boundary",
         paint: {
-          "line-color": "#64748b",
-          "line-width": 0.8,
+          "line-color": "rgba(161, 161, 170, 0.35)",
+          "line-width": 0.75,
           "line-dasharray": [3, 2],
-          "line-opacity": 0.35,
+          "line-opacity": 0.4,
+        },
+      });
+    }
+
+    if (!map.getSource("spotlight-mask-source")) {
+      map.addSource("spotlight-mask-source", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] } as any,
+      });
+      map.addLayer({
+        id: "spotlight-mask-layer",
+        type: "fill",
+        source: "spotlight-mask-source",
+        paint: {
+          "fill-color": "#000000",
+          "fill-opacity": 0.28,
         },
       });
     }
@@ -216,20 +334,50 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     }
   };
 
-  const syncRasterOverlays = async (map: MapLibreMap, data: FlightlinesManifest, mode: BandRenderingMode) => {
+  const bringActiveCorridorRasterToFront = (map: MapLibreMap, activeId: string | null) => {
+    if (!activeId || !map.getLayer("flightlines-line")) return;
+    for (const lid of [`flightline-cog-raster-${activeId}`, `flightline-raster-${activeId}`]) {
+      if (map.getLayer(lid)) {
+        map.moveLayer(lid, "flightlines-line");
+      }
+    }
+  };
+
+  const syncRasterOverlays = async (
+    map: MapLibreMap,
+    data: FlightlinesManifest,
+    modes: Record<string, BandRenderingMode>
+  ) => {
     let anyVisible = false;
 
     await Promise.all(
       data.features.map(async (fl) => {
+        const mode = getModeForFlightline(modes, fl.id);
         const cogSrcId = `flightline-cog-${fl.id}`;
         const cogLayerId = `flightline-cog-raster-${fl.id}`;
         const srcId = `flightline-img-${fl.id}`;
         const layerId = `flightline-raster-${fl.id}`;
 
+        const hasVisibleRaster =
+          (Boolean(map.getLayer(cogLayerId)) &&
+            map.getLayoutProperty(cogLayerId, "visibility") !== "none") ||
+          (Boolean(map.getLayer(layerId)) &&
+            map.getLayoutProperty(layerId, "visibility") !== "none");
+
+        // Skip corridors whose rendered composite mode has not changed
+        if (appliedRasterModeRef.current.get(fl.id) === mode && hasVisibleRaster) {
+          anyVisible = true;
+          return;
+        }
+
         // 1. Prefer full-corridor dynamic COG XYZ tiles when advertised and live
         if (fl.properties.cogs && fl.properties.cogs[mode]) {
           const cogOk = await probeCogAvailable(fl, mode);
-          if (!mapRef.current || !styleReadyRef.current || bandModeRef.current !== mode) {
+          if (
+            !mapRef.current ||
+            !styleReadyRef.current ||
+            getModeForFlightline(corridorBandModesRef.current, fl.id) !== mode
+          ) {
             return;
           }
           if (cogOk) {
@@ -269,6 +417,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
                 map.setLayoutProperty(cogLayerId, "visibility", "visible");
               }
             }
+            appliedRasterModeRef.current.set(fl.id, mode);
             return;
           }
         }
@@ -282,11 +431,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
           if (map.getLayer(layerId)) {
             map.setLayoutProperty(layerId, "visibility", "none");
           }
+          appliedRasterModeRef.current.delete(fl.id);
           return;
         }
 
         const ok = await probeOverlayAvailable(fl.id, mode);
-        if (!mapRef.current || !styleReadyRef.current || bandModeRef.current !== mode) {
+        if (
+          !mapRef.current ||
+          !styleReadyRef.current ||
+          getModeForFlightline(corridorBandModesRef.current, fl.id) !== mode
+        ) {
           return;
         }
 
@@ -294,6 +448,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
           if (map.getLayer(layerId)) {
             map.setLayoutProperty(layerId, "visibility", "none");
           }
+          appliedRasterModeRef.current.delete(fl.id);
           return;
         }
 
@@ -327,12 +482,20 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
             map.setLayoutProperty(layerId, "visibility", "visible");
           }
         }
+        appliedRasterModeRef.current.set(fl.id, mode);
       })
     );
 
-    if (mapRef.current && styleReadyRef.current && map.getLayer("flightlines-fill")) {
-      map.setPaintProperty("flightlines-fill", "fill-color", getFillColor(mode));
-      map.setPaintProperty("flightlines-fill", "fill-opacity", anyVisible ? 0.04 : opacityRef.current * 0.45);
+    if (mapRef.current && styleReadyRef.current) {
+      bringActiveCorridorRasterToFront(map, activeFlIdRef.current);
+      if (map.getLayer("flightlines-fill")) {
+        map.setPaintProperty(
+          "flightlines-fill",
+          "fill-color",
+          getFillColorExpression(corridorBandModesRef.current)
+        );
+        map.setPaintProperty("flightlines-fill", "fill-opacity", anyVisible ? 0.04 : opacityRef.current * 0.4);
+      }
     }
   };
 
@@ -362,8 +525,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         type: "line",
         source: "corridor-extents-source",
         paint: {
-          "line-color": "#94a3b8",
-          "line-width": 1.25,
+          "line-color": "rgba(228, 228, 231, 0.35)",
+          "line-width": 1.1,
           "line-dasharray": [4, 3],
           "line-opacity": 0.65,
         },
@@ -383,8 +546,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         type: "fill",
         source: "flightlines-source",
         paint: {
-          "fill-color": getFillColor(bandModeRef.current),
-          "fill-opacity": hasOverlayMeta ? 0.04 : opacityRef.current * 0.45,
+          "fill-color": getFillColorExpression(corridorBandModesRef.current),
+          "fill-opacity": hasOverlayMeta ? 0.04 : opacityRef.current * 0.4,
         },
       });
 
@@ -393,32 +556,14 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         type: "line",
         source: "flightlines-source",
         paint: {
-          "line-color": "#00d2ff",
-          "line-width": 2,
-          "line-dasharray": [2, 1],
-        },
-      });
-
-      map.addLayer({
-        id: "flightlines-label",
-        type: "symbol",
-        source: "flightlines-source",
-        layout: {
-          "text-field": ["get", "name"],
-          "text-size": 11,
-          "text-font": ["Open Sans Regular", "Arial Unicode MS Regular"],
-          "text-anchor": "top",
-          "text-offset": [0, 0.6],
-        },
-        paint: {
-          "text-color": "#ffffff",
-          "text-halo-color": "#000000",
-          "text-halo-width": 1.5,
+          "line-color": "rgba(244, 244, 246, 0.55)",
+          "line-width": 1.5,
+          "line-dasharray": [2, 2],
         },
       });
 
       map.on("mouseenter", "flightlines-fill", () => {
-        map.getCanvas().style.cursor = "pointer";
+        map.getCanvas().style.cursor = "crosshair";
       });
       map.on("mouseleave", "flightlines-fill", () => {
         map.getCanvas().style.cursor = "";
@@ -428,37 +573,39 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       src.setData(data as any);
     }
 
-    void syncRasterOverlays(map, data, bandModeRef.current);
+    void syncRasterOverlays(map, data, corridorBandModesRef.current);
   };
 
-  // Initialize MapLibre GL
+  // Initialize MapLibre GL at India Overview (no default NavigationControl)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: DARK_STYLE,
-      center: [78.60, 20.75],
-      zoom: 12.2,
+      center: INDIA_OVERVIEW_CENTER,
+      zoom: INDIA_OVERVIEW_ZOOM,
       maxZoom: 18,
-      minZoom: 4,
+      minZoom: 3.5,
+      maxPitch: 65,
       attributionControl: false,
     });
 
-    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
     map.on("error", (ev: any) => {
       const sourceId: string | undefined = ev?.sourceId;
       if (sourceId && sourceId.startsWith("flightline-img-")) {
         const flId = sourceId.slice("flightline-img-".length);
-        overlayStatusRef.current.set(`${flId}:${bandModeRef.current}`, "missing");
+        const flMode = getModeForFlightline(corridorBandModesRef.current, flId);
+        overlayStatusRef.current.set(`${flId}:${flMode}`, "missing");
+        appliedRasterModeRef.current.delete(flId);
         const layerId = `flightline-raster-${flId}`;
         if (map.getLayer(layerId)) {
           map.setLayoutProperty(layerId, "visibility", "none");
         }
         if (map.getLayer("flightlines-fill")) {
-          map.setPaintProperty("flightlines-fill", "fill-opacity", opacityRef.current * 0.45);
+          map.setPaintProperty("flightlines-fill", "fill-opacity", opacityRef.current * 0.4);
         }
         return;
       }
@@ -469,7 +616,6 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       styleReadyRef.current = true;
       ensureBoundaryLayers(map);
 
-      // Apply pending basemap if toggled before initial load completed
       const baseSrc = map.getSource("carto-dark") as maplibregl.RasterTileSource | undefined;
       if (baseSrc && (baseSrc as any).setTiles && basemapModeRef.current === "satellite") {
         (baseSrc as any).setTiles(SATELLITE_TILES);
@@ -477,11 +623,29 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
 
       if (manifestRef.current) {
         ensureCorridorLayers(map, manifestRef.current);
+        const activeFl = activeFlIdRef.current
+          ? manifestRef.current.features.find((f) => f.id === activeFlIdRef.current) || null
+          : null;
+        const spotSrc = map.getSource("spotlight-mask-source") as maplibregl.GeoJSONSource | undefined;
+        spotSrc?.setData(buildSpotlightMaskGeoJson(activeFl) as any);
       }
     });
 
-    // Click handler using exact rotated polygon containment; ignores empty-map clicks
+    // Zero-re-render live cursor [Lat, Lon] readout
+    map.on("mousemove", (e) => {
+      if (cursorCoordRef.current) {
+        const lat = e.lngLat.lat;
+        const lon = e.lngLat.lng;
+        const ns = lat >= 0 ? "°N" : "°S";
+        const ew = lon >= 0 ? "°E" : "°W";
+        cursorCoordRef.current.textContent = `${Math.abs(lat).toFixed(4)}${ns}, ${Math.abs(lon).toFixed(4)}${ew}`;
+      }
+    });
+
+    // Click handler: exact rotated polygon containment + outside-swath feedback
     map.on("click", (e) => {
+      onMapClickRef.current?.();
+
       const lat = e.lngLat.lat;
       const lon = e.lngLat.lng;
       const curManifest = manifestRef.current;
@@ -494,40 +658,104 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
           return;
         }
       }
+
+      // If zoomed into a corridor and clicked outside any calibrated swath
+      if (activeFlIdRef.current !== null && map.getZoom() >= 6.5) {
+        onOutsideSwathClickRef.current?.();
+      }
     });
 
+    map.on("zoom", syncBeaconVisibility);
+
     mapRef.current = map;
+    onMapReady?.(map);
 
     return () => {
+      map.off("zoom", syncBeaconVisibility);
       styleReadyRef.current = false;
+      appliedRasterModeRef.current.clear();
+      beaconMarkersRef.current.forEach((m) => m.remove());
+      beaconMarkersRef.current.clear();
+      markerRef.current?.remove();
+      markerRef.current = null;
+      onMapReady?.(null);
       map.remove();
       mapRef.current = null;
     };
   }, []);
 
-  // Update corridor data whenever manifest arrives or updates
+  // Update corridor layers whenever manifest arrives
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !manifest || !styleReadyRef.current) return;
     ensureCorridorLayers(map, manifest);
   }, [manifest]);
 
-  // Smooth camera flyTo when manifest first loads, selectedFlightlineId changes, or Center Corridor clicked
+  // Render pulsing corridor beacons (visible on India Overview and whenever zoomed out;
+  // only the active corridor's own center beacon hides while zoomed closely into its swath)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !manifest) return;
 
-    const fl = manifest.features.find((f) => f.id === selectedFlightlineId);
-    if (fl && fl.properties.center) {
-      map.flyTo({
-        center: [fl.properties.center[0], fl.properties.center[1]],
-        zoom: 12.2,
-        speed: 1.3,
-        curve: 1.4,
-        essential: true,
-      });
+    // Clean up obsolete beacons
+    const nextIds = new Set(manifest.features.map((f) => f.id));
+    beaconMarkersRef.current.forEach((marker, id) => {
+      if (!nextIds.has(id)) {
+        marker.remove();
+        beaconMarkersRef.current.delete(id);
+      }
+    });
+
+    for (const fl of manifest.features) {
+      const center = fl.properties.center;
+      if (!center) continue;
+      let marker = beaconMarkersRef.current.get(fl.id);
+      if (!marker) {
+        const shortLabel = formatBeaconLabel(fl.properties.name);
+        // IMPORTANT: Do NOT apply Tailwind's `relative` class on the root marker element,
+        // as it overrides MapLibre's `.maplibregl-marker { position: absolute; }` and shifts markers vertically.
+        const el = document.createElement("button");
+        el.type = "button";
+        el.className = "group cursor-pointer focus:outline-none hover:z-50";
+        el.setAttribute("aria-label", `Fly to ${shortLabel}`);
+        el.innerHTML = `
+          <div class="relative flex items-center justify-center w-4 h-4">
+            <span class="corridor-beacon-ring absolute inline-flex h-3.5 w-3.5 rounded-full bg-[#00d2ff]/55"></span>
+            <span class="relative inline-flex h-2 w-2 rounded-full bg-[#f4f4f6] border border-[#00d2ff] shadow-[0_0_10px_rgba(0,210,255,0.8)] group-hover:scale-125 transition-transform"></span>
+            <span class="absolute left-full ml-1.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-md text-[9.5px] leading-tight font-medium tracking-wide text-[#f4f4f6] bg-[#121317]/88 border border-white/10 backdrop-blur-md whitespace-nowrap shadow-md group-hover:border-white/30 group-hover:bg-[#1a1c22]/95 transition-colors">
+              ${shortLabel}
+            </span>
+          </div>
+        `;
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          onSelectCorridorRef.current(fl.id);
+        });
+
+        marker = new maplibregl.Marker({ element: el, anchor: "center" })
+          .setLngLat([center[0], center[1]])
+          .addTo(map);
+        beaconMarkersRef.current.set(fl.id, marker);
+      }
     }
-  }, [selectedFlightlineId, centerTrigger, manifest]);
+
+    syncBeaconVisibility();
+  }, [manifest, activeFlightlineId, syncBeaconVisibility]);
+
+  // Update Active Corridor Spotlight Mask & layer z-order
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const spotSrc = map.getSource("spotlight-mask-source") as maplibregl.GeoJSONSource | undefined;
+    if (!spotSrc) return;
+
+    const activeFl =
+      activeFlightlineId && manifest
+        ? manifest.features.find((f) => f.id === activeFlightlineId) || null
+        : null;
+    spotSrc.setData(buildSpotlightMaskGeoJson(activeFl) as any);
+    bringActiveCorridorRasterToFront(map, activeFlightlineId);
+  }, [activeFlightlineId, manifest]);
 
   // Update Basemap Tiles (Carto Dark <-> ESRI Satellite)
   useEffect(() => {
@@ -540,20 +768,20 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     }
   }, [basemapMode]);
 
-  // Update Band Mode image overlays & fill color ONLY when bandMode or manifest changes
+  // Update per-corridor Band Mode raster overlays & fill colors when corridorBandModes or manifest changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReadyRef.current) return;
 
     if (map.getLayer("flightlines-fill")) {
-      map.setPaintProperty("flightlines-fill", "fill-color", getFillColor(bandMode));
+      map.setPaintProperty("flightlines-fill", "fill-color", getFillColorExpression(corridorBandModes));
     }
     if (manifest) {
-      void syncRasterOverlays(map, manifest, bandMode);
+      void syncRasterOverlays(map, manifest, corridorBandModes);
     }
-  }, [bandMode, manifest]);
+  }, [corridorBandModes, manifest]);
 
-  // Update Opacity ONLY without triggering ImageSource reload
+  // Update Opacity without reloading sources
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReadyRef.current) return;
@@ -572,11 +800,11 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       }
     }
     if (map.getLayer("flightlines-fill")) {
-      map.setPaintProperty("flightlines-fill", "fill-opacity", anyVisible ? 0.04 : opacity * 0.45);
+      map.setPaintProperty("flightlines-fill", "fill-opacity", anyVisible ? 0.04 : opacity * 0.4);
     }
   }, [opacity, manifest]);
 
-  // Update Reticle Marker for Selected Pixel
+  // Update Parcel Reticle Marker
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -591,13 +819,13 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
 
     if (!markerRef.current) {
       const el = document.createElement("div");
-      el.className = "reticle-marker";
+      el.className = "reticle-marker pointer-events-none";
       el.innerHTML = `
         <div class="relative flex items-center justify-center w-7 h-7">
-          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-60"></span>
-          <span class="relative inline-flex rounded-full h-3.5 w-3.5 bg-[#00d2ff] border-2 border-white shadow-lg"></span>
-          <div class="absolute w-6 h-0.5 bg-[#00d2ff] opacity-80 pointer-events-none"></div>
-          <div class="absolute h-6 w-0.5 bg-[#00d2ff] opacity-80 pointer-events-none"></div>
+          <span class="animate-ping absolute inline-flex h-5 w-5 rounded-full bg-[#00d2ff] opacity-50"></span>
+          <span class="relative inline-flex rounded-full h-3 w-3 bg-[#00d2ff] border-2 border-white shadow-[0_0_12px_rgba(0,210,255,0.9)]"></span>
+          <div class="absolute w-6 h-[1.5px] bg-[#00d2ff]/85"></div>
+          <div class="absolute h-6 w-[1.5px] bg-[#00d2ff]/85"></div>
         </div>
       `;
       markerRef.current = new maplibregl.Marker({ element: el })
@@ -608,8 +836,31 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     }
   }, [selectedCoord]);
 
-  return <div ref={containerRef} className="absolute inset-0 w-full h-full bg-[#080b0f]" />;
+  return (
+    <div className="absolute inset-0 w-full h-full bg-[#08090c]">
+      <div ref={containerRef} className="w-full h-full" />
+
+      {/* Bottom-Left Live Cursor Coordinate Readout (paired right beside ScaleControl) */}
+      <div className="hidden md:flex absolute bottom-4 left-[126px] z-10 pointer-events-none no-print">
+        <div className="glass-surface h-[24px] rounded-lg px-2.5 flex items-center">
+          <span
+            ref={cursorCoordRef}
+            className="font-mono text-[10px] text-[#a1a1aa] tabular-nums tracking-tight"
+          >
+            21.5000°N, 78.9600°E
+          </span>
+        </div>
+      </div>
+    </div>
+  );
 };
+
+function getModeForFlightline(
+  modes: Record<string, BandRenderingMode>,
+  flId: string
+): BandRenderingMode {
+  return modes[flId] ?? "rgb";
+}
 
 function getFillColor(mode: BandRenderingMode): string {
   switch (mode) {
@@ -624,4 +875,17 @@ function getFillColor(mode: BandRenderingMode): string {
     default:
       return "#00d2ff";
   }
+}
+
+function getFillColorExpression(modes: Record<string, BandRenderingMode>): any {
+  const entries = Object.entries(modes).filter(([, m]) => m !== "rgb");
+  if (entries.length === 0) {
+    return getFillColor("rgb");
+  }
+  const expr: any[] = ["match", ["get", "id"]];
+  for (const [flId, mode] of entries) {
+    expr.push(flId, getFillColor(mode));
+  }
+  expr.push(getFillColor("rgb"));
+  return expr;
 }

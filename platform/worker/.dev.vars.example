@@ -1,0 +1,9 @@
+# Copy this file to .dev.vars for local `wrangler dev` testing.
+# Never commit .dev.vars — it is ignored by .gitignore.
+# For production Cloudflare Workers, set the secret once via:
+#   npx wrangler secret put GEMINI_API_KEY
+
+GEMINI_API_KEY=
+# Optional model overrides (defaults shown below):
+# GEMINI_LIVE_MODEL=models/gemini-4-live
+# GEMINI_TEXT_MODEL=models/gemini-4-live

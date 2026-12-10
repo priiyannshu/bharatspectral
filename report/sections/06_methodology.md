@@ -2,13 +2,11 @@
 
 ## 6.1 Overall Workflow
 
-BharatSpectral follows a two-phase "platform-first" workflow (Figure 6.1) that cleanly separates what has been **adopted and deployed in BTP-1** from what is **planned for BTP-2 in the eighth semester**. Rather than training a neural network on static local files and treating delivery as an afterthought, Phase 1 establishes and deploys the complete end-to-end cloud-native hyperspectral data pipeline, deterministic physical spectroscopy engine, serverless edge API, and browser serverless WebGIS workstation first. In Phase 2 (BTP-2), the platform will be expanded to cover India's entire landmass hyperspectral data, and the **BharatSpectral-MAE** foundation model will be trained on that pan-India corpus before joining hands with the BTP-1 physical spectroscopy engine to process hyperspectral data cubes jointly.
-
-<figure class="report-fig" id="fig-6-1"><img src="assets/fig_6_1_end_to_end_workflow.svg" alt="Two-Phase Workflow and Serverless Architecture"/><figcaption><strong>Figure 6.1:</strong> End-to-end BharatSpectral methodology showing Phase 1 (adopted and live in BTP-1: NASA CMR ingestion, Raspberry Pi 5 preprocessing into uint16 BIP cubes and EPSG:3857 COGs, Cloudflare R2/Worker serverless spectroscopy, Gemini 4 Live assistant, and MapLibre GL browser serverless WebGIS) and Phase 2 (planned for BTP-2 in the eighth semester: pan-India landmass hyperspectral ingestion, BharatSpectral-MAE GPU training, and joint cube processing with the BTP-1 physical spectroscopy engine). Source: Author's system architecture.</figcaption></figure>
+BharatSpectral follows a two-phase "platform-first" workflow that cleanly separates what has been **adopted and deployed in BTP-1** from what is **planned for BTP-2 in the eighth semester**. Rather than training a neural network on static local files and treating delivery as an afterthought, Phase 1 establishes and deploys the complete end-to-end cloud-native hyperspectral data pipeline, deterministic physical spectroscopy engine, serverless edge API, and browser serverless WebGIS workstation first. In Phase 2 (BTP-2), the platform will be expanded to cover India's entire landmass hyperspectral data, and the **BharatSpectral-MAE** foundation model will be trained on that pan-India corpus before joining hands with the BTP-1 physical spectroscopy engine to process hyperspectral data cubes jointly.
 
 ## 6.2 Data Acquisition and Preprocessing
 
-Data ingestion and preprocessing are executed programmatically on our headless Linux compute node (Raspberry Pi 5, `s1`) via `src/data_ingestion/` and `src/bharat_bench/emit_downloader.py` so multi-gigabyte granules never overwhelm workstation memory:
+Data ingestion and preprocessing are executed programmatically on our headless Linux compute node (Raspberry Pi 5) via `src/data_ingestion/` and `src/bharat_bench/emit_downloader.py` so multi-gigabyte granules never overwhelm workstation memory:
 
 1. **Automated CMR Discovery and Verified Download:** `download_datasets.py` and `emit_downloader.py` query NASA's CMR REST API for AVIRIS-NG L2 (`C2659129205-ORNL_CLOUD`) and EMIT L2A (`C2408750690-LPCLOUD`) granules intersecting each corridor bounding box, scoring candidates by cloud fraction and target crop phenology months. Files are downloaded with Earthdata Bearer token authentication, HTTP resume support, `Content-Range` checks, and SHA-256 checksum validation prior to atomic file promotion.
 2. **Low-RAM `memmap` Reading and Bad-Band Masking:** Raw ENVI `.hdr`/`.bin` cubes (up to ~12 GB each) are mapped directly from disk via NumPy `memmap` without loading full cubes into RAM. Inline header comments are stripped, sensor Bad Band Lists (`bbl`) are combined with Atmospheric Absorption Masking (AAM) windows (`1350–1450 nm` and `1800–1950 nm`), and reflectance values are sanitized to `[0.0, 1.0]`. Pure-Python UTM-to-WGS-84 and affine geo-transform routines preserve exact spatial referencing for rotated airborne swaths and EMIT L2A grids.
@@ -92,7 +90,7 @@ BTP-1 validation combines automated software verification, unmixing residual err
 
 - **Unmixing & Angular Fidelity:** Abundance Root Mean Square Error (RMSE<sub>A</sub>) between estimated (α̂) and reference (α) fractional abundances across *N* pixels and *p* endmembers (Equation 6.12), paired with SAM angular error under controlled albedo perturbation:
 
-<div class="eq-row"><div class="eq-expr">RMSE<sub>A</sub> = &radic;<span style="border-top:0.7pt solid #000;padding-top:0.4mm;"><span class="frac"><span class="num">1</span><span class="den"><i>N p</i></span></span> &sum;<sub><i>n</i>=1</sub><sup><i>N</i></sup> &sum;<sub><i>k</i>=1</sub><sup><i>p</i></sup> (&alpha;&#770;<sub><i>n,k</i></sub> &minus; &alpha;<sub><i>n,k</i></sub>)<sup>2</sup></span></div><div class="eq-num">(6.12)</div></div>
+<div class="eq-row"><div class="eq-expr">RMSE<sub>A</sub> = &radic;( <span class="frac"><span class="num">1</span><span class="den"><i>N p</i></span></span> &sum;<sub><i>n</i>=1</sub><sup><i>N</i></sup> &sum;<sub><i>k</i>=1</sub><sup><i>p</i></sup> (&alpha;&#770;<sub><i>n,k</i></sub> &minus; &alpha;<sub><i>n,k</i></sub>)<sup>2</sup> )</div><div class="eq-num">(6.12)</div></div>
 
 where *N* is the number of evaluated pixels, *p* is the endmember count, and α̂<sub>*n,k*</sub>, α<sub>*n,k*</sub> denote predicted and true fractional abundance of endmember *k* at pixel *n*.
 - **Engine Parity & Runtime Verification:** Automated unit tests in Python (`pytest` across `tests/`) and TypeScript (`vitest` across `platform/worker/test/`), HTTP 200 live endpoint audits across deployed corridors, and single-pixel spectroscopy latency (ms/pixel).
@@ -100,13 +98,15 @@ where *N* is the number of evaluated pixels, *p* is the endmember count, and α�
 
 ## 6.7 Tools and Software
 
-Development follows a dual-node workflow separating lightweight authoring (`s4`) from heavy data acquisition, preprocessing, builds, and R2 uploads on a Raspberry Pi 5 (`s1`), kept synchronized through Git. Table 6.1 lists the hardware and software stack used throughout BTP-1 and planned for BTP-2.
+Heavy data acquisition, preprocessing, builds, and R2 uploads were executed on a Raspberry Pi 5, kept synchronized through Git. Table 6.1 lists the hardware and software stack used throughout BTP-1 and planned for BTP-2.
+
+<div style="page-break-before: always;"></div>
 
 **Table 6.1:** Hardware environment and software stack adopted in BharatSpectral (BTP-1) and planned for BTP-2.
 
 | Layer | Tools / Technologies | Primary Role in Project |
 |---|---|---|
-| Authoring & Heavy Compute Nodes | Termux workstation (`s4`); Raspberry Pi 5 (`s1`, 4-core ARM Cortex-A76 aarch64) | Code authoring, CMR ingestion, `memmap` cube cropping, COG generation, R2 uploads, latency profiling |
+| Compute Hardware | Raspberry Pi 5 (4-core ARM Cortex-A76 aarch64) | CMR ingestion, `memmap` cube cropping, COG generation, R2 uploads, latency profiling |
 | Scientific Python Stack | Python 3.13/3.14, NumPy 2.4, SciPy, `tifffile`, `netCDF4`, `pytest` | Reference physical spectroscopy engine, BIP/COG packaging, physical stress audits |
 | Edge Cloud & Storage | Cloudflare R2 (`bharatspectral-cubes`), Cloudflare Workers (TypeScript, Wrangler, Node v22), `vitest` | Zero-egress cube/COG hosting, O(1) HTTP Range reader, edge spectroscopy port, COG XYZ tiles |
 | Frontend serverless WebGIS & AI Assistant | React, TypeScript, Vite, Tailwind CSS, MapLibre GL JS, HTML5 Canvas, Cloudflare Pages, Gemini 4 Live | Interactive pan-India map, dynamic COG tile layers, 425/285-band curve/continuum viewer, grounded spectral assistant |

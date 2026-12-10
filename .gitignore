@@ -13,6 +13,8 @@ ENV/
 *.swp
 *.swo
 .wrangler/
+.dev.vars
+.env.local
 dist/
 node_modules/
 *.wav

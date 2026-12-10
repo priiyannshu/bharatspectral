@@ -7,7 +7,7 @@ Authoritative reference of all **43 live hyperspectral corridors** currently ser
 | Dataset / Sensor | Live Corridors | R2 Objects | Size (GB, base-10) | Size (GiB, base-2) | Notes |
 |---|---:|---:|---:|---:|---|
 | **AVIRIS-NG India** (425 bands, 4–8 m GSD, airborne) | 2 | 24 | **1.342 GB** | **1.249 GiB** | Flagship high-res corridors; 2 additional (`vidarbha_wardha_cotton`, `godavari_delta_wetland`) archived locally on `s1` |
-| **NASA EMIT L2A** (285 bands, 60 m GSD, ISS spaceborne) | 41 | 451 | **8.261 GB** | **7.694 GiB** | Pan-India + NSUT West Campus + Andaman & Nicobar Islands |
+| **NASA EMIT L2A** (285 bands, 60 m GSD, ISS spaceborne) | 41 | 451 | **8.261 GB** | **7.694 GiB** | Pan-India + Aravalli Foothills NCR + Andaman & Nicobar Islands |
 | **Shared Metadata** | — | 2 | **0.000 GB** (`0.17 MB`) | **0.000 GiB** | `flightlines_manifest.geojson` + `endmembers_india.json` |
 | **Total Live R2 Footprint** | **43** | **477** | **9.603 GB** (`96.0%` of 10 GB) | **8.944 GiB** | ~0.40 GB safety buffer remaining on R2 free tier |
 
@@ -35,7 +35,7 @@ Authoritative reference of all **43 live hyperspectral corridors** currently ser
 | 3 | `assam_jorhat_emit` | Assam Jorhat EMIT L2A Brahmaputra Corridor (285-Band) | `94.3428, 26.7468` | Eastern Himalayan & Brahmaputra Valley (Tea & Riparian) | Tea Plantation Chlorophyll, Acid Soil & Riparian Wetlands (60m GSD) |
 | 4 | `bihar_patna_emit` | Bihar Patna-Kosi EMIT L2A Floodplain Corridor (285-Band) | `85.5798, 25.0674` | Middle Gangetic Plain (Bihar Alluvial Rice-Wheat Floodplain) | Floodplain Moisture, Alluvial Soil & Rice-Wheat Phenology (60m GSD) |
 | 5 | `cg_raipur_emit` | Chhattisgarh Raipur Mahanadi EMIT L2A Rice-Bowl Corridor (285-Band) | `82.5073, 21.4181` | Eastern Plateau & Hills (Mahanadi Basin Rice Bowl) | Intensive Paddy Canopy & Red-Yellow Lateritic Soils (60m GSD) |
-| 6 | `delhi_nsut_west_emit` | Delhi NSUT West Campus (Jaffarpur-Najafgarh) EMIT L2A Corridor (285-Band) | `76.8592, 28.0335` | Trans-Gangetic Peri-Urban Belt (NSUT West Campus / Najafgarh) | Peri-Urban Cropland, Najafgarh Drain & Urban-Agri Contrast (60m GSD) |
+| 6 | `delhi_nsut_west_emit` | Aravalli Foothills NCR (Manesar-Bhiwadi) EMIT L2A Corridor (285-Band) | `76.8592, 28.0335` | Trans-Gangetic Peri-Urban Belt (Aravalli Foothills NCR / Manesar-Bhiwadi) | Peri-Urban Cropland, Aravalli Scrub & Industrial-Agri Contrast (60m GSD) |
 | 7 | `goa_konkan_emit` | Goa Konkan Coast EMIT L2A Laterite Corridor (285-Band) | `74.3472, 15.7076` | West Coast Plains & Ghats (Konkan Laterite & Estuaries) | Iron-Rich Laterite Plateaus, Mangroves & Coastal Water (60m GSD) |
 | 8 | `godavari_delta_emit` | Godavari Delta EMIT L2A Wetland Corridor (285-Band) | `81.6246, 16.3105` | East Coast Plains & Godavari Delta Wetland | Deltaic Paddy Flooding & Coastal Moisture (60m GSD) |
 | 9 | `gujarat_anand_emit` | Gujarat Anand EMIT L2A Corridor (285-Band) | `72.8792, 21.4734` | Western Plains & Gujarat (Anand Intensive Cropping) | Cross-Sensor Canopy Nitrogen & Red-Edge (60m GSD) |

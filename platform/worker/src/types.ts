@@ -100,13 +100,68 @@ export interface FlightlineSummary {
   file: string;
 }
 
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface CameraPoseSnapshot {
+  zoom: number;
+  pitch: number;
+  bearing: number;
+}
+
+export interface WorkspaceUiSnapshot {
+  calloutVisible: boolean;
+  calloutTab: "spectrum" | "mix" | "indices";
+  overlays: { hull: boolean; continuum: boolean; refs: boolean };
+  sensorInfoOpen: boolean;
+  leftReportOpen: boolean;
+  hasArchivedReport: boolean;
+  threadExpanded: boolean;
+  audioMuted: boolean;
+}
+
+export interface MapContextSnapshot {
+  viewState: "india_overview" | "corridor_active";
+  activeFlightlineId: string | null;
+  activeFlightlineName?: string | null;
+  bandMode: "rgb" | "cir" | "ndre" | "ndti";
+  basemap: "dark" | "satellite";
+  opacity: number;
+  camera?: CameraPoseSnapshot;
+  ui?: WorkspaceUiSnapshot;
+  availableCorridors?: Array<{
+    id: string;
+    name: string;
+    sensor: string;
+    agro_zone: string;
+  }>;
+}
+
+export interface WebGISToolCall {
+  id?: string;
+  name:
+    | "queryPlatformCatalog"
+    | "navigateMap"
+    | "setMapLayer"
+    | "inspectLocation"
+    | "controlWorkspace"
+    | "renderDiagnosticReport"
+    | "exportDiagnosticReport";
+  args: Record<string, unknown>;
+}
+
 export interface CopilotChatRequest {
-  role: "farmer" | "agronomist" | "admin";
-  telemetry: DiagnosticPayload;
-  query?: string;
+  messages: ChatTurn[];
+  mapContext?: MapContextSnapshot;
+  telemetry?: DiagnosticPayload | null;
 }
 
 export interface WorkerEnv {
   CUBES_BUCKET?: R2Bucket;
   AI?: any;
+  GEMINI_API_KEY?: string;
+  GEMINI_LIVE_MODEL?: string;
+  GEMINI_TEXT_MODEL?: string;
 }

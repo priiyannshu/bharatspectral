@@ -2,55 +2,193 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg-canvas: #08090c;
+  --glass-surface: rgba(18, 19, 23, 0.78);
+  --glass-surface-elevated: rgba(26, 28, 34, 0.86);
+  --glass-blur: blur(20px) saturate(160%);
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-highlight: rgba(255, 255, 255, 0.16);
+  --text-primary: #f4f4f6;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --accent-chrome: #e4e4e7;
+  --accent-spectrum: #00d2ff;
+}
+
 @layer base {
-  body {
-    background-color: #080b0f;
-    color: #e2e8f0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  html,
+  body,
+  #root {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04";
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Custom Scrollbars */
+/* Smoky Neutral Glass Surfaces */
+.glass-surface {
+  background: var(--glass-surface);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    0 12px 32px -8px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+}
+
+.glass-elevated {
+  background: var(--glass-surface-elevated);
+  border: 1px solid var(--border-highlight);
+}
+
+.glass-divider {
+  background: var(--border-hairline);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ultra-slim scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #0d1117;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #253041;
-  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3b4b63;
+  background: rgba(255, 255, 255, 0.24);
 }
 
-/* MapLibre controls dark theme adjustments */
-.maplibregl-ctrl-group {
-  background-color: #0d1117 !important;
-  border: 1px solid #253041 !important;
-  border-radius: 6px !important;
-  overflow: hidden;
+/* Range input styling for opacity scrubber */
+input[type="range"].glass-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+  outline: none;
 }
-.maplibregl-ctrl-group button {
-  border-bottom: 1px solid #253041 !important;
+input[type="range"].glass-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background: #f4f4f6;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  transition: transform 0.12s ease;
 }
-.maplibregl-ctrl-group button:last-child {
-  border-bottom: none !important;
+input[type="range"].glass-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
 }
-.maplibregl-ctrl-group button:hover {
-  background-color: #18202c !important;
-}
-.maplibregl-ctrl-icon {
-  filter: invert(0.85);
+input[type="range"].glass-slider::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background: #f4f4f6;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  cursor: pointer;
 }
 
-/* Glassmorphism panel styling */
-.glass-panel {
-  background: rgba(13, 17, 23, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(37, 48, 65, 0.9);
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+/* MapLibre Scale Control aligned cleanly inside bottom-left chrome */
+.maplibregl-ctrl-bottom-left {
+  left: 16px !important;
+  bottom: 16px !important;
+  pointer-events: none;
+}
+.maplibregl-ctrl-bottom-left .maplibregl-ctrl {
+  margin: 0 !important;
+}
+.maplibregl-ctrl-scale {
+  background: rgba(18, 19, 23, 0.78) !important;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  border-bottom: 2px solid rgba(244, 244, 246, 0.55) !important;
+  border-radius: 8px !important;
+  color: #a1a1aa !important;
+  font-family: "JetBrains Mono", ui-monospace, monospace !important;
+  font-size: 10px !important;
+  line-height: 1 !important;
+  padding: 5px 8px !important;
+  box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* Corridor Overview Beacons */
+@keyframes beaconPulse {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.72;
+  }
+  70% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+}
+
+.corridor-beacon-ring {
+  animation: beaconPulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes subtleFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-subtle-in {
+  animation: subtleFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Geo-callout stem diamond */
+.callout-stem {
+  background: rgba(18, 19, 23, 0.9);
+  border-color: rgba(255, 255, 255, 0.11);
+}
+
+/* Clean print styles for DiagnosticReportCard PDF export */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    overflow: visible !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .printable-report {
+    position: static !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    border: 1px solid #d4d4d8 !important;
+    box-shadow: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
 }

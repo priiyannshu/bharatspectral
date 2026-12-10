@@ -7,22 +7,12 @@ export default {
   theme: {
     extend: {
       colors: {
-        workstation: {
-          950: "#080b0f",
-          900: "#0d1117",
-          850: "#131821",
-          800: "#18202c",
-          700: "#222d3d",
-          600: "#2d3a4d",
-          border: "#253041",
-          accent: "#00d2ff",
-          green: "#00ff88",
-          orange: "#ff9900",
-          red: "#ff3366",
-        },
+        canvas: "#08090c",
+        spectrum: "#00d2ff",
       },
       fontFamily: {
-        mono: ["JetBrains Mono", "Menlo", "Monaco", "Consolas", "Courier New", "monospace"],
+        sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "sans-serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace"],
       },
     },
   },

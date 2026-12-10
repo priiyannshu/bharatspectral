@@ -1,5 +1,6 @@
 /**
- * chart_utils.ts - Ultra-Smooth HTML5 Canvas Spectral Curve Renderer
+ * chart_utils.ts - High-DPI HTML5 Canvas Spectral Curve Renderer
+ * Tailored for the compact 404px smoky-neutral glass geo-callout.
  */
 
 export interface ChartRenderOptions {
@@ -14,12 +15,19 @@ export interface ChartRenderOptions {
   };
 }
 
+export const CHART_PADDING = {
+  top: 28,
+  right: 18,
+  bottom: 28,
+  left: 40,
+};
+
 export const DIAGNOSTIC_PINS = [
-  { nm: 680, label: "Chl-a (680nm)", color: "#ef4444" },
-  { nm: 705, label: "Red-Edge (705nm)", color: "#10b981" },
-  { nm: 970, label: "H2O (970nm)", color: "#06b6d4" },
-  { nm: 2100, label: "Cellulose (2100nm)", color: "#f59e0b" },
-  { nm: 2200, label: "Clay Al-OH (2200nm)", color: "#a855f7" },
+  { nm: 680, short: "680", label: "Chl-a (680nm)", color: "#f87171" },
+  { nm: 705, short: "705", label: "Red-Edge (705nm)", color: "#34d399" },
+  { nm: 970, short: "970", label: "H2O (970nm)", color: "#22d3ee" },
+  { nm: 2100, short: "2100", label: "Cellulose (2100nm)", color: "#fbbf24" },
+  { nm: 2200, short: "2200", label: "Clay Al-OH (2200nm)", color: "#c084fc" },
 ];
 
 export function isWavelengthMasked(wl: number, maskedWindows: Array<[number, number]>): boolean {
@@ -73,10 +81,9 @@ export function renderSpectralChart(
   maskedWindows: Array<[number, number]>,
   options: ChartRenderOptions = {}
 ) {
-  // Clear canvas
   ctx.clearRect(0, 0, width, height);
 
-  const padding = { top: 26, right: 30, bottom: 42, left: 52 };
+  const padding = CHART_PADDING;
   const plotW = width - padding.left - padding.right;
   const plotH = height - padding.top - padding.bottom;
 
@@ -86,7 +93,6 @@ export function renderSpectralChart(
   const maxWl = wavelengths[wavelengths.length - 1];
   const wlSpan = Math.max(1e-6, maxWl - minWl);
 
-  // Auto-scale max Y based ONLY on clean (non-masked) finite bands
   let maxY = 0.6;
   for (let i = 0; i < reflectance.length; i++) {
     if (isWavelengthMasked(wavelengths[i], maskedWindows)) continue;
@@ -102,110 +108,112 @@ export function renderSpectralChart(
   const toX = (wl: number) => padding.left + ((wl - minWl) / wlSpan) * plotW;
   const toY = (r: number) => padding.top + plotH - (r / maxY) * plotH;
 
-  // 1. Grid Background & Axes
-  ctx.fillStyle = "#0c1017";
+  // 1. Plot background
+  ctx.fillStyle = "rgba(10, 11, 15, 0.72)";
   ctx.fillRect(padding.left, padding.top, plotW, plotH);
 
-  // Horizontal Grid Lines & Y-ticks
+  // Horizontal grid lines & Y ticks
   ctx.lineWidth = 1;
-  ctx.strokeStyle = "#1b2432";
-  ctx.fillStyle = "#64748b";
-  ctx.font = "10px monospace";
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.055)";
+  ctx.fillStyle = "#8b8b95";
+  ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
 
-  const yStep = maxY <= 0.6 ? 0.1 : 0.2;
+  const yStep = maxY <= 0.6 ? 0.2 : 0.25;
   for (let yVal = 0; yVal <= maxY + 1e-6; yVal += yStep) {
     const yPx = toY(yVal);
     ctx.beginPath();
     ctx.moveTo(padding.left, yPx);
     ctx.lineTo(padding.left + plotW, yPx);
     ctx.stroke();
-    ctx.fillText(yVal.toFixed(1), padding.left - 8, yPx);
+    ctx.fillText(yVal.toFixed(1), padding.left - 7, yPx);
   }
 
-  // Vertical Grid Lines & X-ticks (Wavelengths)
+  // Vertical grid lines & X ticks
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  for (let wl = 500; wl <= 2400; wl += 300) {
+  for (let wl = 500; wl <= 2400; wl += 400) {
     if (wl >= minWl && wl <= maxWl) {
       const xPx = toX(wl);
       ctx.beginPath();
       ctx.moveTo(xPx, padding.top);
       ctx.lineTo(xPx, padding.top + plotH);
       ctx.stroke();
-      ctx.fillText(`${wl} nm`, xPx, padding.top + plotH + 8);
+      ctx.fillText(`${wl}`, xPx, padding.top + plotH + 7);
     }
   }
 
-  // 2. Atmospheric Absorption Mask Windows (Shaded Hatching)
+  // 2. Atmospheric Absorption Mask Windows (1350-1450nm, 1800-1950nm)
   for (const [start, end] of maskedWindows) {
     if (end < minWl || start > maxWl) continue;
     const x1 = Math.max(padding.left, toX(start));
     const x2 = Math.min(padding.left + plotW, toX(end));
     const maskW = x2 - x1;
 
-    ctx.fillStyle = "rgba(239, 68, 68, 0.08)";
+    ctx.fillStyle = "rgba(244, 63, 94, 0.07)";
     ctx.fillRect(x1, padding.top, maskW, plotH);
 
-    ctx.strokeStyle = "rgba(239, 68, 68, 0.25)";
+    ctx.strokeStyle = "rgba(244, 63, 94, 0.22)";
     ctx.lineWidth = 1;
-    ctx.setLineDash([3, 3]);
+    ctx.setLineDash([2, 3]);
     ctx.strokeRect(x1, padding.top, maskW, plotH);
     ctx.setLineDash([]);
 
-    ctx.fillStyle = "rgba(239, 68, 68, 0.65)";
-    ctx.font = "9px monospace";
-    ctx.textAlign = "center";
-    ctx.fillText("H2O Mask", (x1 + x2) / 2, padding.top + 8);
+    if (maskW >= 20) {
+      ctx.fillStyle = "rgba(251, 113, 133, 0.72)";
+      ctx.font = '9.5px "JetBrains Mono", ui-monospace, monospace';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText("H₂O", (x1 + x2) / 2, padding.top + 6);
+    }
   }
 
-  // 3. Reference Overlay Curves (broken across H2O windows)
+  // 3. Reference Overlay Curves
   if (options.showReferenceCurves && options.referenceCurves) {
     const refs = [
-      { data: options.referenceCurves.healthy, color: "rgba(34, 197, 94, 0.45)" },
-      { data: options.referenceCurves.soil, color: "rgba(217, 119, 6, 0.45)" },
-      { data: options.referenceCurves.residue, color: "rgba(234, 179, 8, 0.45)" },
+      { data: options.referenceCurves.healthy, color: "rgba(52, 211, 153, 0.52)" },
+      { data: options.referenceCurves.soil, color: "rgba(217, 119, 6, 0.52)" },
+      { data: options.referenceCurves.residue, color: "rgba(250, 204, 21, 0.52)" },
     ];
-
     for (const ref of refs) {
       if (!ref.data || ref.data.length === 0) continue;
       ctx.strokeStyle = ref.color;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([4, 2]);
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([3, 2]);
       strokeMaskedPolyline(ctx, wavelengths, ref.data, maskedWindows, toX, toY);
     }
     ctx.setLineDash([]);
   }
 
-  // 4. Convex Hull Upper Baseline (broken across H2O windows)
+  // 4. Convex Hull Upper Baseline
   if (options.showConvexHull && hullReflectance.length > 0) {
-    ctx.strokeStyle = "#eab308";
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "rgba(250, 204, 21, 0.8)";
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([3, 3]);
     strokeMaskedPolyline(ctx, wavelengths, hullReflectance, maskedWindows, toX, toY);
     ctx.setLineDash([]);
   }
 
-  // 5. Continuum Removed Curve (broken across H2O windows)
+  // 5. Continuum Removed Curve
   if (options.showContinuumRemoved && continuumRemoved.length > 0) {
-    ctx.strokeStyle = "#10b981";
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#34d399";
+    ctx.lineWidth = 1.35;
     strokeMaskedPolyline(ctx, wavelengths, continuumRemoved, maskedWindows, toX, toY);
   }
 
-  // 6. Main Surface Reflectance Curve (Cyan Glow, broken cleanly across H2O windows)
+  // 6. Main Surface Reflectance Curve (#00d2ff focal curve)
   ctx.save();
   ctx.strokeStyle = "#00d2ff";
-  ctx.lineWidth = 2.2;
-  ctx.shadowColor = "rgba(0, 210, 255, 0.5)";
-  ctx.shadowBlur = 8;
+  ctx.lineWidth = 2.1;
+  ctx.shadowColor = "rgba(0, 210, 255, 0.42)";
+  ctx.shadowBlur = 6;
   strokeMaskedPolyline(ctx, wavelengths, reflectance, maskedWindows, toX, toY);
   ctx.restore();
 
-  // Gradient fill per clean contiguous segment between H2O windows
+  // Subtle gradient fill per clean contiguous segment
   const grad = ctx.createLinearGradient(0, padding.top, 0, padding.top + plotH);
-  grad.addColorStop(0, "rgba(0, 210, 255, 0.15)");
+  grad.addColorStop(0, "rgba(0, 210, 255, 0.14)");
   grad.addColorStop(1, "rgba(0, 210, 255, 0.0)");
   ctx.fillStyle = grad;
 
@@ -233,7 +241,7 @@ export function renderSpectralChart(
   }
   flushSegment(wavelengths.length - 1);
 
-  // 7. Diagnostic Feature Pins (with collision staggering for 680 & 705 nm)
+  // 7. 5 Physical Diagnostic Pins (680, 705, 970, 2100, 2200 nm)
   let prevLabelX = -Infinity;
   let staggerRow = 0;
   for (const pin of DIAGNOSTIC_PINS) {
@@ -252,8 +260,8 @@ export function renderSpectralChart(
     }
     const y = toY(closestR);
 
-    // Vertical dashed marker line
     ctx.strokeStyle = pin.color;
+    ctx.globalAlpha = 0.4;
     ctx.lineWidth = 1;
     ctx.setLineDash([2, 3]);
     ctx.beginPath();
@@ -261,30 +269,30 @@ export function renderSpectralChart(
     ctx.lineTo(x, padding.top + plotH);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
-    // Circle point
     ctx.fillStyle = pin.color;
     ctx.beginPath();
-    ctx.arc(x, y, 4, 0, 2 * Math.PI);
+    ctx.arc(x, y, 2.75, 0, 2 * Math.PI);
     ctx.fill();
 
-    // Text Badge with horizontal/vertical de-collision
-    if (x - prevLabelX < 28) {
+    if (x - prevLabelX < 32) {
       staggerRow = (staggerRow + 1) % 2;
     } else {
       staggerRow = 0;
     }
-    const labelY = staggerRow === 0 ? padding.top - 15 : padding.top - 6;
-    const labelX = staggerRow === 1 && x - prevLabelX < 22 ? x + 8 : x;
+    const labelY = staggerRow === 0 ? padding.top - 22 : padding.top - 11;
+    const labelX = staggerRow === 1 && x - prevLabelX < 22 ? x + 10 : x;
     prevLabelX = x;
 
-    ctx.font = "9px monospace";
+    ctx.font = '9.5px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillStyle = pin.color;
     ctx.textAlign = "center";
-    ctx.fillText(`${pin.nm}`, labelX, labelY);
+    ctx.textBaseline = "top";
+    ctx.fillText(pin.short, labelX, labelY);
   }
 
-  // 8. Interactive Hover Scrubber (explicitly flags masked H2O/CO2 windows)
+  // 8. Interactive Hover Scrubber
   if (options.hoverWavelength !== undefined && options.hoverWavelength !== null) {
     const hWl = options.hoverWavelength;
     if (hWl >= minWl && hWl <= maxWl) {
@@ -305,47 +313,44 @@ export function renderSpectralChart(
       }
       const hY = maskedHover ? padding.top + plotH * 0.5 : toY(hR);
 
-      // Scrubber line
-      ctx.strokeStyle = maskedHover ? "#f87171" : "#ffffff";
+      ctx.strokeStyle = maskedHover ? "rgba(248, 113, 113, 0.85)" : "rgba(244, 244, 246, 0.7)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(hX, padding.top);
       ctx.lineTo(hX, padding.top + plotH);
       ctx.stroke();
 
-      // Scrubber point
-      ctx.fillStyle = maskedHover ? "#ef4444" : "#ffffff";
+      ctx.fillStyle = maskedHover ? "#f87171" : "#f4f4f6";
       ctx.beginPath();
-      ctx.arc(hX, hY, 5, 0, 2 * Math.PI);
+      ctx.arc(hX, hY, 3.5, 0, 2 * Math.PI);
       ctx.fill();
 
-      // Tooltip box
-      const text = maskedHover ? `${hWl.toFixed(1)} nm : MASKED` : `${hWl.toFixed(1)} nm : ${hR.toFixed(3)}`;
-      ctx.font = "bold 11px monospace";
+      const text = maskedHover ? `${hWl.toFixed(0)} nm : MASKED` : `${hWl.toFixed(0)} nm : ${hR.toFixed(3)}`;
+      ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
       const metrics = ctx.measureText(text);
-      const boxW = metrics.width + 16;
-      const boxH = 22;
-      let boxX = hX + 10;
+      const boxW = metrics.width + 12;
+      const boxH = 19;
+      let boxX = hX + 8;
       if (boxX + boxW > width - padding.right) {
-        boxX = hX - boxW - 10;
+        boxX = hX - boxW - 8;
       }
-      const boxY = Math.max(padding.top + 10, Math.min(padding.top + plotH - boxH - 10, hY - 10));
+      const boxY = Math.max(padding.top + 6, Math.min(padding.top + plotH - boxH - 6, hY - 10));
 
-      ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
-      ctx.strokeStyle = maskedHover ? "#ef4444" : "#38bdf8";
+      ctx.fillStyle = "rgba(18, 19, 23, 0.94)";
+      ctx.strokeStyle = maskedHover ? "rgba(248, 113, 113, 0.55)" : "rgba(255, 255, 255, 0.2)";
       ctx.lineWidth = 1;
       ctx.fillRect(boxX, boxY, boxW, boxH);
       ctx.strokeRect(boxX, boxY, boxW, boxH);
 
-      ctx.fillStyle = maskedHover ? "#fca5a5" : "#38bdf8";
+      ctx.fillStyle = maskedHover ? "#fca5a5" : "#f4f4f6";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(text, boxX + 8, boxY + boxH / 2);
+      ctx.fillText(text, boxX + 6, boxY + boxH / 2);
     }
   }
 
-  // Plot Border
-  ctx.strokeStyle = "#253041";
+  // Hairline plot border
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
   ctx.lineWidth = 1;
   ctx.strokeRect(padding.left, padding.top, plotW, plotH);
 }

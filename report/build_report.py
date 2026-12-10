@@ -34,7 +34,7 @@ METADATA = {
     "department": "Department of Geoinformatics",
     "university": "Netaji Subhas University of Technology (West Campus)",
     "city": "New Delhi",
-    "date": "December 2026",
+    "date": "2026-2027",
     "logo_path": "assets/nsut_logo.png",
     "supervisor": "Dr. Joy Mondal, Assistant Professor",
     "students": [
@@ -58,7 +58,6 @@ ABBREVIATIONS: list[tuple[str, str]] = [
     ("CMR", "Common Metadata Repository (NASA Earthdata)"),
     ("CNN", "Convolutional Neural Network"),
     ("COG", "Cloud-Optimized GeoTIFF"),
-    ("CRS", "Coordinate Reference System"),
     ("DPI", "Digital Public Infrastructure"),
     ("EMIT", "Earth Surface Mineral Dust Source Investigation (NASA)"),
     ("ENVI", "Environment for Visualizing Images"),
@@ -92,8 +91,6 @@ ABBREVIATIONS: list[tuple[str, str]] = [
     ("RMSE", "Root Mean Square Error"),
     ("SAM", "Spectral Angle Mapper"),
     ("SNR", "Signal-to-Noise Ratio"),
-    ("SSE", "Server-Sent Events"),
-    ("SSI", "Serverless Spectral Inference"),
     ("SVM", "Support Vector Machine"),
     ("SWIR", "Short-Wave Infrared"),
     ("UTM", "Universal Transverse Mercator"),
@@ -592,15 +589,21 @@ figure.report-fig figcaption {
 
 /* Mathematical Equations (Native HTML/CSS typeset — no raster images) */
 .eq-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: table;
+  width: 100%;
+  box-sizing: border-box;
   margin: 3mm 0 2.5mm 0;
+  padding: 2mm 4mm;
+  border: 0.7pt solid #475569;
+  border-radius: 1.5mm;
+  background: #f8fafc;
   break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .eq-expr {
-  flex: 1;
+  display: table-cell;
+  vertical-align: middle;
   text-align: center;
   font-family: "Times New Roman", "Liberation Serif", serif;
   font-size: 11.8pt;
@@ -608,6 +611,8 @@ figure.report-fig figcaption {
 }
 
 .eq-num {
+  display: table-cell;
+  vertical-align: middle;
   width: 16mm;
   text-align: right;
   font-size: 11.5pt;

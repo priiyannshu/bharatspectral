@@ -605,92 +605,132 @@ def build_fig_7_1() -> None:
     wls = np.array(em["wavelengths"], dtype=float)
     valid = get_valid_band_mask(wls)
 
-    W, H = 740, 330
-    # Left panel: 5 real endmembers; Right panel: Continuum removal on canopy & residue
+    W, H = 660, 560
+    # Top panel: 5 real endmembers; Bottom panel: Continuum removal on canopy & residue
     elems = []
     elems.append(
-        f'<text x="{W/2:.1f}" y="20" text-anchor="middle" font-size="12.2" font-weight="bold" fill="#111">'
+        f'<text x="{W/2:.1f}" y="22" text-anchor="middle" font-size="13.5" font-weight="bold" fill="#111">'
         f'Real AVIRIS-NG India VCA Endmembers and Continuum Removal Verification</text>'
     )
 
     def draw_panel(L, R, T, B, title, ylabel, ymax, yticks):
         pw, ph = R - L, B - T
-        elems.append(f'<text x="{(L+R)/2:.1f}" y="{T-8}" text-anchor="middle" font-size="9.8" font-weight="bold" fill="#1e293b">{esc(title)}</text>')
-        elems.append(f'<rect x="{L}" y="{T}" width="{pw}" height="{ph}" fill="#fcfcfc" stroke="#333" stroke-width="1"/>')
+        elems.append(f'<text x="{(L+R)/2:.1f}" y="{T-10}" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#1e293b">{esc(title)}</text>')
+        elems.append(f'<rect x="{L}" y="{T}" width="{pw}" height="{ph}" fill="#fcfcfc" stroke="#333" stroke-width="1.2"/>')
         for yv in yticks:
             yy = B - (yv / ymax) * ph
-            elems.append(f'<line x1="{L}" y1="{yy:.1f}" x2="{R}" y2="{yy:.1f}" stroke="#e5e7eb" stroke-width="0.7"/>')
-            elems.append(f'<text x="{L-5}" y="{yy+3:.1f}" text-anchor="end" font-size="8.2" fill="#333">{yv:.1f}</text>')
+            elems.append(f'<line x1="{L}" y1="{yy:.1f}" x2="{R}" y2="{yy:.1f}" stroke="#e5e7eb" stroke-width="0.8"/>')
+            elems.append(f'<text x="{L-7}" y="{yy+3.5:.1f}" text-anchor="end" font-size="10" fill="#333">{yv:.1f}</text>')
         for xv in [500, 1000, 1500, 2000, 2500]:
             xx = L + (xv - 380.0) / (2510.0 - 380.0) * pw
-            elems.append(f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{B}" stroke="#f1f5f9" stroke-width="0.7"/>')
-            elems.append(f'<text x="{xx:.1f}" y="{B+13}" text-anchor="middle" font-size="8.2" fill="#333">{xv}</text>')
+            elems.append(f'<line x1="{xx:.1f}" y1="{T}" x2="{xx:.1f}" y2="{B}" stroke="#f1f5f9" stroke-width="0.8"/>')
+            elems.append(f'<text x="{xx:.1f}" y="{B+15}" text-anchor="middle" font-size="10" fill="#333">{xv}</text>')
         for w0, w1 in DEFAULT_AAM_WINDOWS:
             x0 = L + (w0 - 380.0) / (2510.0 - 380.0) * pw
             x1 = L + (w1 - 380.0) / (2510.0 - 380.0) * pw
             elems.append(f'<rect x="{x0:.1f}" y="{T}" width="{x1-x0:.1f}" height="{ph}" fill="#d1d5db" fill-opacity="0.5"/>')
-        elems.append(f'<text x="{(L+R)/2:.1f}" y="{B+28}" text-anchor="middle" font-size="9.2" font-weight="bold" fill="#111">Wavelength (nm)</text>')
+        elems.append(f'<text x="{(L+R)/2:.1f}" y="{B+33}" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#111">Wavelength (nm)</text>')
         elems.append(
-            f'<text x="{L-34}" y="{(T+B)/2:.1f}" text-anchor="middle" font-size="9.2" font-weight="bold" fill="#111" '
-            f'transform="rotate(-90 {L-34} {(T+B)/2:.1f})">{esc(ylabel)}</text>'
+            f'<text x="{L-44}" y="{(T+B)/2:.1f}" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#111" '
+            f'transform="rotate(-90 {L-44} {(T+B)/2:.1f})">{esc(ylabel)}</text>'
         )
         return (
             lambda wl: L + (wl - 380.0) / (2510.0 - 380.0) * pw,
             lambda v: B - (max(0.0, min(ymax, v)) / ymax) * ph,
         )
 
-    # Panel A
-    xf1, yf1 = draw_panel(50, 360, 48, 286, "(a) VCA-Extracted Indian Endmembers (425 Bands)", "Reflectance (BOA)", 0.65, [0.0, 0.2, 0.4, 0.6])
+    # Panel A (Top) -> fig_7_1a_real_endmembers.svg
+    W_a, H_a = 660, 290
+    elems_a = [
+        f'<text x="{W_a/2:.1f}" y="20" text-anchor="middle" font-size="13" font-weight="bold" fill="#111">'
+        f'(a) VCA-Extracted Indian Endmembers (425 Bands)</text>'
+    ]
+    L, R = 68, 636
+    T1, B1 = 38, 236
+    pw, ph = R - L, B1 - T1
+    elems_a.append(f'<rect x="{L}" y="{T1}" width="{pw}" height="{ph}" fill="#fcfcfc" stroke="#333" stroke-width="1.2"/>')
+    for yv in [0.0, 0.2, 0.4, 0.6]:
+        yy = B1 - (yv / 0.65) * ph
+        elems_a.append(f'<line x1="{L}" y1="{yy:.1f}" x2="{R}" y2="{yy:.1f}" stroke="#e5e7eb" stroke-width="0.8"/>')
+        elems_a.append(f'<text x="{L-7}" y="{yy+3.5:.1f}" text-anchor="end" font-size="10" fill="#333">{yv:.1f}</text>')
+    for xv in [500, 1000, 1500, 2000, 2500]:
+        xx = L + (xv - 380.0) / (2510.0 - 380.0) * pw
+        elems_a.append(f'<line x1="{xx:.1f}" y1="{T1}" x2="{xx:.1f}" y2="{B1}" stroke="#f1f5f9" stroke-width="0.8"/>')
+        elems_a.append(f'<text x="{xx:.1f}" y="{B1+15}" text-anchor="middle" font-size="10" fill="#333">{xv}</text>')
+    for w0, w1 in DEFAULT_AAM_WINDOWS:
+        x0 = L + (w0 - 380.0) / (2510.0 - 380.0) * pw
+        x1 = L + (w1 - 380.0) / (2510.0 - 380.0) * pw
+        elems_a.append(f'<rect x="{x0:.1f}" y="{T1}" width="{x1-x0:.1f}" height="{ph}" fill="#d1d5db" fill-opacity="0.5"/>')
+    elems_a.append(f'<text x="{(L+R)/2:.1f}" y="{B1+33}" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#111">Wavelength (nm)</text>')
+    elems_a.append(f'<text x="{L-44}" y="{(T1+B1)/2:.1f}" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#111" transform="rotate(-90 {L-44} {(T1+B1)/2:.1f})">Reflectance (BOA)</text>')
+    xf1 = lambda wl: L + (wl - 380.0) / (2510.0 - 380.0) * pw
+    yf1 = lambda v: B1 - (max(0.0, min(0.65, v)) / 0.65) * ph
     palette = [
         ("green_healthy_canopy", "Healthy Canopy (Anand)", "#15803d", ""),
-        ("stressed_crop", "Chlorotic Crop (Anand)", "#65a30d", "4,2"),
+        ("stressed_crop", "Chlorotic Crop (Anand)", "#65a30d", "5,3"),
         ("black_cotton_soil", "Vertisol Soil (Vidarbha)", "#7c2d12", ""),
-        ("dry_crop_residue", "Dry Residue (Ludhiana)", "#d97706", "5,2"),
+        ("dry_crop_residue", "Dry Residue (Ludhiana)", "#d97706", "6,3"),
         ("standing_water", "Wetland Water (Godavari)", "#1d4ed8", ""),
     ]
     for key, lbl, col, dash in palette:
         arr = np.array(em["endmembers"][key]["reflectance"], dtype=float)
-        elems.append(polyline_with_gaps(wls, arr, xf1, yf1, valid, col, 1.5, dash))
-
-    # Legend inside Panel A
-    elems.append('<rect x="192" y="54" width="162" height="72" rx="2" fill="#fff" fill-opacity="0.93" stroke="#9ca3af" stroke-width="0.7"/>')
+        elems_a.append(polyline_with_gaps(wls, arr, xf1, yf1, valid, col, 2.0, dash))
+    elems_a.append('<rect x="418" y="46" width="208" height="86" rx="3" fill="#fff" fill-opacity="0.95" stroke="#9ca3af" stroke-width="0.9"/>')
     for i, (_, lbl, col, dash) in enumerate(palette):
-        ly = 65 + i * 12.5
+        ly = 60 + i * 15.5
         da = f' stroke-dasharray="{dash}"' if dash else ""
-        elems.append(f'<line x1="198" y1="{ly:.1f}" x2="216" y2="{ly:.1f}" stroke="{col}" stroke-width="1.6"{da}/>')
-        elems.append(f'<text x="220" y="{ly+3:.1f}" font-size="7.4" fill="#111">{esc(lbl)}</text>')
+        elems_a.append(f'<line x1="428" y1="{ly:.1f}" x2="452" y2="{ly:.1f}" stroke="{col}" stroke-width="2.1"{da}/>')
+        elems_a.append(f'<text x="458" y="{ly+3.5:.1f}" font-size="9.5" fill="#111">{esc(lbl)}</text>')
+    (OUT_DIR / "fig_7_1a_real_endmembers.svg").write_text(svg_wrap(W_a, H_a, "\n".join(elems_a)), encoding="utf-8")
 
-    # Panel B: Continuum-removed curves (real algorithm output)
-    xf2, yf2 = draw_panel(420, 725, 48, 286, "(b) Upper Convex Hull Continuum Removal", "Continuum-Removed R'", 1.05, [0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    # Panel B (Bottom) -> fig_7_1b_continuum_removal.svg
+    W_b, H_b = 660, 290
+    elems_b = [
+        f'<text x="{W_b/2:.1f}" y="20" text-anchor="middle" font-size="13" font-weight="bold" fill="#111">'
+        f'(b) Upper Convex Hull Continuum Removal</text>'
+    ]
+    T2, B2 = 38, 236
+    ph2 = B2 - T2
+    elems_b.append(f'<rect x="{L}" y="{T2}" width="{pw}" height="{ph2}" fill="#fcfcfc" stroke="#333" stroke-width="1.2"/>')
+    for yv in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]:
+        yy = B2 - (yv / 1.05) * ph2
+        elems_b.append(f'<line x1="{L}" y1="{yy:.1f}" x2="{R}" y2="{yy:.1f}" stroke="#e5e7eb" stroke-width="0.8"/>')
+        elems_b.append(f'<text x="{L-7}" y="{yy+3.5:.1f}" text-anchor="end" font-size="10" fill="#333">{yv:.1f}</text>')
+    for xv in [500, 1000, 1500, 2000, 2500]:
+        xx = L + (xv - 380.0) / (2510.0 - 380.0) * pw
+        elems_b.append(f'<line x1="{xx:.1f}" y1="{T2}" x2="{xx:.1f}" y2="{B2}" stroke="#f1f5f9" stroke-width="0.8"/>')
+        elems_b.append(f'<text x="{xx:.1f}" y="{B2+15}" text-anchor="middle" font-size="10" fill="#333">{xv}</text>')
+    for w0, w1 in DEFAULT_AAM_WINDOWS:
+        x0 = L + (w0 - 380.0) / (2510.0 - 380.0) * pw
+        x1 = L + (w1 - 380.0) / (2510.0 - 380.0) * pw
+        elems_b.append(f'<rect x="{x0:.1f}" y="{T2}" width="{x1-x0:.1f}" height="{ph2}" fill="#d1d5db" fill-opacity="0.5"/>')
+    elems_b.append(f'<text x="{(L+R)/2:.1f}" y="{B2+33}" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#111">Wavelength (nm)</text>')
+    elems_b.append(f'<text x="{L-44}" y="{(T2+B2)/2:.1f}" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#111" transform="rotate(-90 {L-44} {(T2+B2)/2:.1f})">Continuum-Removed R\'</text>')
+    xf2 = lambda wl: L + (wl - 380.0) / (2510.0 - 380.0) * pw
+    yf2 = lambda v: B2 - (max(0.0, min(1.05, v)) / 1.05) * ph2
     canopy = np.array(em["endmembers"]["green_healthy_canopy"]["reflectance"], dtype=float)
     residue = np.array(em["endmembers"]["dry_crop_residue"]["reflectance"], dtype=float)
     soil = np.array(em["endmembers"]["black_cotton_soil"]["reflectance"], dtype=float)
     _, cr_c = compute_upper_convex_hull_1d(wls, canopy, valid_mask=valid)
     _, cr_r = compute_upper_convex_hull_1d(wls, residue, valid_mask=valid)
     _, cr_s = compute_upper_convex_hull_1d(wls, soil, valid_mask=valid)
-
-    elems.append(f'<line x1="420" y1="{yf2(1.0):.1f}" x2="725" y2="{yf2(1.0):.1f}" stroke="#64748b" stroke-width="0.9" stroke-dasharray="3,2"/>')
-    elems.append(polyline_with_gaps(wls, cr_c, xf2, yf2, valid, "#15803d", 1.5))
-    elems.append(polyline_with_gaps(wls, cr_r, xf2, yf2, valid, "#d97706", 1.5, "5,2"))
-    elems.append(polyline_with_gaps(wls, cr_s, xf2, yf2, valid, "#7c2d12", 1.3, "2,2"))
-
-    # Highlight absorption troughs
-    for wl_m, lbl_m, col_m in [(680, "680 nm Chl", "#15803d"), (2100, "2100 nm", "#b45309"), (2200, "2200 nm", "#7c2d12")]:
+    elems_b.append(f'<line x1="{L}" y1="{yf2(1.0):.1f}" x2="{R}" y2="{yf2(1.0):.1f}" stroke="#64748b" stroke-width="1.1" stroke-dasharray="4,3"/>')
+    elems_b.append(polyline_with_gaps(wls, cr_c, xf2, yf2, valid, "#15803d", 2.0))
+    elems_b.append(polyline_with_gaps(wls, cr_r, xf2, yf2, valid, "#d97706", 2.0, "6,3"))
+    elems_b.append(polyline_with_gaps(wls, cr_s, xf2, yf2, valid, "#7c2d12", 1.8, "3,2"))
+    for wl_m, col_m in [(680, "#15803d"), (2100, "#b45309"), (2200, "#7c2d12")]:
         xm = xf2(wl_m)
-        elems.append(f'<line x1="{xm:.1f}" y1="48" x2="{xm:.1f}" y2="286" stroke="{col_m}" stroke-width="0.8" stroke-dasharray="2,2" stroke-opacity="0.7"/>')
-    elems.append(f'<text x="{xf2(680)+3:.1f}" y="276" font-size="7.3" font-weight="bold" fill="#15803d">680 nm Chl</text>')
-    elems.append(f'<text x="{xf2(2100)-38:.1f}" y="276" font-size="7.3" font-weight="bold" fill="#b45309">2100 nm</text>')
-    elems.append(f'<text x="{xf2(2200)+3:.1f}" y="264" font-size="7.3" font-weight="bold" fill="#7c2d12">2200 nm</text>')
-
-    # Legend inside Panel B
-    elems.append('<rect x="430" y="218" width="134" height="48" rx="2" fill="#fff" fill-opacity="0.93" stroke="#9ca3af" stroke-width="0.7"/>')
-    for i, (lbl, col, dash) in enumerate([("Healthy Canopy CR", "#15803d", ""), ("Dry Residue CR", "#d97706", "5,2"), ("Vertisol Soil CR", "#7c2d12", "2,2")]):
-        ly = 230 + i * 13
+        elems_b.append(f'<line x1="{xm:.1f}" y1="{T2}" x2="{xm:.1f}" y2="{B2}" stroke="{col_m}" stroke-width="1.0" stroke-dasharray="3,2" stroke-opacity="0.75"/>')
+    elems_b.append(f'<text x="{xf2(680)+5:.1f}" y="{B2-10}" font-size="9.5" font-weight="bold" fill="#15803d">680 nm Chl</text>')
+    elems_b.append(f'<text x="{xf2(2100)-6:.1f}" y="{B2-10}" text-anchor="end" font-size="9.5" font-weight="bold" fill="#b45309">2100 nm Cellulose</text>')
+    elems_b.append(f'<text x="{xf2(2200)+5:.1f}" y="{B2-24}" font-size="9.5" font-weight="bold" fill="#7c2d12">2200 nm Clay</text>')
+    elems_b.append('<rect x="80" y="166" width="166" height="58" rx="3" fill="#fff" fill-opacity="0.95" stroke="#9ca3af" stroke-width="0.9"/>')
+    for i, (lbl, col, dash) in enumerate([("Healthy Canopy CR", "#15803d", ""), ("Dry Residue CR", "#d97706", "6,3"), ("Vertisol Soil CR", "#7c2d12", "3,2")]):
+        ly = 181 + i * 15.5
         da = f' stroke-dasharray="{dash}"' if dash else ""
-        elems.append(f'<line x1="436" y1="{ly}" x2="454" y2="{ly}" stroke="{col}" stroke-width="1.6"{da}/>')
-        elems.append(f'<text x="459" y="{ly+3}" font-size="7.5" fill="#111">{lbl}</text>')
-
-    (OUT_DIR / "fig_7_1_real_endmembers_continuum.svg").write_text(svg_wrap(W, H, "\n".join(elems)), encoding="utf-8")
+        elems_b.append(f'<line x1="88" y1="{ly}" x2="112" y2="{ly}" stroke="{col}" stroke-width="2.1"{da}/>')
+        elems_b.append(f'<text x="118" y="{ly+3.5}" font-size="9.5" fill="#111">{lbl}</text>')
+    (OUT_DIR / "fig_7_1b_continuum_removal.svg").write_text(svg_wrap(W_b, H_b, "\n".join(elems_b)), encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -701,87 +741,84 @@ def build_fig_7_2() -> None:
     lsu = m["linear_spectral_unmixing_fcls"]
     sam = m["spectral_angle_mapper"]
 
-    W, H = 740, 315
+    W, H = 660, 560
     elems = []
     elems.append(
-        f'<text x="{W/2:.1f}" y="20" text-anchor="middle" font-size="12.2" font-weight="bold" fill="#111">'
+        f'<text x="{W/2:.1f}" y="22" text-anchor="middle" font-size="13.5" font-weight="bold" fill="#111">'
         f'Controlled Physical Spectroscopy Stress Audit: SAM Magnitude Blindness &amp; FCLS Breakdown</text>'
     )
 
-    # Panel A: SAM Spectral Angle vs Euclidean Albedo Distance
-    L1, R1, T1, B1 = 55, 345, 50, 255
+    # Panel A -> fig_7_2a_sam_blindness.svg
+    W_a, H_a = 660, 270
+    elems_a = [
+        f'<text x="{W_a/2:.1f}" y="20" text-anchor="middle" font-size="13" font-weight="bold" fill="#111">'
+        f'(a) SAM Angle vs. Albedo Magnitude Shift</text>'
+    ]
+    L1, R1, T1, B1 = 72, 632, 38, 212
     pw1, ph1 = R1 - L1, B1 - T1
-    elems.append(f'<text x="{(L1+R1)/2:.1f}" y="40" text-anchor="middle" font-size="9.6" font-weight="bold" fill="#1e293b">(a) SAM Angle vs. Albedo Magnitude Shift</text>')
-    elems.append(f'<rect x="{L1}" y="{T1}" width="{pw1}" height="{ph1}" fill="#fcfcfc" stroke="#333" stroke-width="1"/>')
+    elems_a.append(f'<rect x="{L1}" y="{T1}" width="{pw1}" height="{ph1}" fill="#fcfcfc" stroke="#333" stroke-width="1.2"/>')
     for yv in [0, 10, 20, 30, 40]:
         yy = B1 - (yv / 45.0) * ph1
-        elems.append(f'<line x1="{L1}" y1="{yy:.1f}" x2="{R1}" y2="{yy:.1f}" stroke="#e5e7eb" stroke-width="0.7"/>')
-        elems.append(f'<text x="{L1-5}" y="{yy+3:.1f}" text-anchor="end" font-size="8.2" fill="#333">{yv}°</text>')
-    elems.append(f'<text x="16" y="{(T1+B1)/2:.1f}" text-anchor="middle" font-size="9" font-weight="bold" fill="#111" transform="rotate(-90 16 {(T1+B1)/2:.1f})">SAM Angle θ (degrees)</text>')
-
+        elems_a.append(f'<line x1="{L1}" y1="{yy:.1f}" x2="{R1}" y2="{yy:.1f}" stroke="#e5e7eb" stroke-width="0.8"/>')
+        elems_a.append(f'<text x="{L1-7}" y="{yy+3.5:.1f}" text-anchor="end" font-size="10" fill="#333">{yv}°</text>')
+    elems_a.append(f'<text x="22" y="{(T1+B1)/2:.1f}" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#111" transform="rotate(-90 22 {(T1+B1)/2:.1f})">SAM Angle θ (degrees)</text>')
     cats = [
-        ("Dry vs. Wet\nSoil (×0.35)", 0.0, 2.75),
-        ("Sunlit vs. Shade\nCanopy (×0.30)", 0.0, 4.30),
-        ("Wheat vs.\nDry Soil", 17.2, 2.46),
+        ("Dry vs. Wet Soil (×0.35)", 0.0, 2.75),
+        ("Sunlit vs. Shade Canopy (×0.30)", 0.0, 4.30),
+        ("Wheat vs. Dry Soil", 17.2, 2.46),
     ]
     for i, (lbl, ang, euc) in enumerate(cats):
         cx = L1 + (i + 0.5) * (pw1 / 3.0)
-        # SAM bar (orange)
-        bh1 = max(2.0, (ang / 45.0) * ph1)
-        elems.append(f'<rect x="{cx-30:.1f}" y="{B1-bh1:.1f}" width="26" height="{bh1:.1f}" fill="#ea580c" stroke="#9a3412" stroke-width="0.8"/>')
-        elems.append(f'<text x="{cx-17:.1f}" y="{B1-bh1-5:.1f}" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#9a3412">{ang:.1f}°</text>')
-        # Normalized Euclidean distance bar (scaled to 0..5 -> 0..ph1)
+        bh1 = max(3.0, (ang / 45.0) * ph1)
+        elems_a.append(f'<rect x="{cx-44:.1f}" y="{B1-bh1:.1f}" width="38" height="{bh1:.1f}" fill="#ea580c" stroke="#9a3412" stroke-width="1.0"/>')
+        elems_a.append(f'<text x="{cx-25:.1f}" y="{B1-bh1-6:.1f}" text-anchor="middle" font-size="10" font-weight="bold" fill="#9a3412">{ang:.1f}°</text>')
         bh2 = (euc / 5.0) * ph1
-        elems.append(f'<rect x="{cx+2:.1f}" y="{B1-bh2:.1f}" width="26" height="{bh2:.1f}" fill="#4f46e5" stroke="#312e81" stroke-width="0.8"/>')
-        elems.append(f'<text x="{cx+15:.1f}" y="{B1-bh2-5:.1f}" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#312e81">d={euc:.2f}</text>')
-        for j, ln in enumerate(lbl.split("\n")):
-            elems.append(f'<text x="{cx:.1f}" y="{B1+14+j*11}" text-anchor="middle" font-size="7.9" fill="#111">{esc(ln)}</text>')
-
-    # Legend + error rate callout
-    elems.append('<rect x="64" y="56" width="172" height="36" rx="2" fill="#fff" stroke="#9ca3af" stroke-width="0.7"/>')
-    elems.append('<rect x="70" y="63" width="11" height="8" fill="#ea580c"/><text x="85" y="70" font-size="7.6" fill="#111">SAM Angle θ (0° = false match)</text>')
-    elems.append('<rect x="70" y="77" width="11" height="8" fill="#4f46e5"/><text x="85" y="84" font-size="7.6" fill="#111">Euclidean Albedo Distance d</text>')
-    elems.append(
-        f'<text x="{(L1+R1)/2:.1f}" y="297" text-anchor="middle" font-size="8.0" font-style="italic" fill="#475569">'
+        elems_a.append(f'<rect x="{cx+6:.1f}" y="{B1-bh2:.1f}" width="38" height="{bh2:.1f}" fill="#4f46e5" stroke="#312e81" stroke-width="1.0"/>')
+        elems_a.append(f'<text x="{cx+25:.1f}" y="{B1-bh2-6:.1f}" text-anchor="middle" font-size="10" font-weight="bold" fill="#312e81">d = {euc:.2f}</text>')
+        elems_a.append(f'<text x="{cx:.1f}" y="{B1+17}" text-anchor="middle" font-size="10" fill="#111">{esc(lbl)}</text>')
+    elems_a.append('<rect x="84" y="46" width="234" height="44" rx="3" fill="#fff" fill-opacity="0.95" stroke="#9ca3af" stroke-width="0.9"/>')
+    elems_a.append('<rect x="93" y="55" width="14" height="10" fill="#ea580c"/><text x="113" y="63.5" font-size="9.5" fill="#111">SAM Angle θ (0° = false match)</text>')
+    elems_a.append('<rect x="93" y="72" width="14" height="10" fill="#4f46e5"/><text x="113" y="80.5" font-size="9.5" fill="#111">Euclidean Albedo Distance d</text>')
+    elems_a.append(
+        f'<text x="{(L1+R1)/2:.1f}" y="{B1+36}" text-anchor="middle" font-size="9.8" font-style="italic" fill="#475569">'
         f'Audit result: {sam["magnitude_invariance_error_rate_pct"]:.1f}% SAM magnitude error rate; nominal OA = {sam["nominal_overall_accuracy"]:.1f}%</text>'
     )
+    (OUT_DIR / "fig_7_2a_sam_blindness.svg").write_text(svg_wrap(W_a, H_a, "\n".join(elems_a)), encoding="utf-8")
 
-    # Panel B: FCLS Abundance RMSE Breakdown
-    L2, R2, T2, B2 = 425, 720, 50, 255
+    # Panel B -> fig_7_2b_fcls_rmse.svg
+    W_b, H_b = 660, 270
+    elems_b = [
+        f'<text x="{W_b/2:.1f}" y="20" text-anchor="middle" font-size="13" font-weight="bold" fill="#111">'
+        f'(b) FCLS Abundance RMSE by Parcel Regime</text>'
+    ]
+    L2, R2, T2, B2 = 72, 632, 38, 212
     pw2, ph2 = R2 - L2, B2 - T2
-    elems.append(f'<text x="{(L2+R2)/2:.1f}" y="40" text-anchor="middle" font-size="9.6" font-weight="bold" fill="#1e293b">(b) FCLS Abundance RMSE by Parcel Regime</text>')
-    elems.append(f'<rect x="{L2}" y="{T2}" width="{pw2}" height="{ph2}" fill="#fcfcfc" stroke="#333" stroke-width="1"/>')
-    # Shaded non-linear breakdown band 0.15..0.25
+    elems_b.append(f'<rect x="{L2}" y="{T2}" width="{pw2}" height="{ph2}" fill="#fcfcfc" stroke="#333" stroke-width="1.2"/>')
     y_hi = B2 - (0.25 / 0.32) * ph2
     y_lo = B2 - (0.15 / 0.32) * ph2
-    elems.append(f'<rect x="{L2}" y="{y_hi:.1f}" width="{pw2}" height="{y_lo-y_hi:.1f}" fill="#fef08a" fill-opacity="0.55"/>')
-    elems.append(f'<text x="{L2+6}" y="{y_hi+11:.1f}" font-size="7.4" font-weight="bold" fill="#854d0e">Non-Linear Scattering Breakdown (0.15–0.25)</text>')
-
+    elems_b.append(f'<rect x="{L2}" y="{y_hi:.1f}" width="{pw2}" height="{y_lo-y_hi:.1f}" fill="#fef08a" fill-opacity="0.55"/>')
+    elems_b.append(f'<text x="{L2+10}" y="{y_hi+15:.1f}" font-size="9.5" font-weight="bold" fill="#854d0e">Non-Linear Scattering Breakdown Zone (0.15–0.25)</text>')
     for yv in [0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30]:
         yy = B2 - (yv / 0.32) * ph2
-        elems.append(f'<line x1="{L2}" y1="{yy:.1f}" x2="{R2}" y2="{yy:.1f}" stroke="#e5e7eb" stroke-width="0.7"/>')
-        elems.append(f'<text x="{L2-5}" y="{yy+3:.1f}" text-anchor="end" font-size="8.2" fill="#333">{yv:.2f}</text>')
-    elems.append(f'<text x="382" y="{(T2+B2)/2:.1f}" text-anchor="middle" font-size="9" font-weight="bold" fill="#111" transform="rotate(-90 382 {(T2+B2)/2:.1f})">Abundance RMSE (RMSE_A)</text>')
-
+        elems_b.append(f'<line x1="{L2}" y1="{yy:.1f}" x2="{R2}" y2="{yy:.1f}" stroke="#e5e7eb" stroke-width="0.8"/>')
+        elems_b.append(f'<text x="{L2-7}" y="{yy+3.5:.1f}" text-anchor="end" font-size="10" fill="#333">{yv:.2f}</text>')
+    elems_b.append(f'<text x="22" y="{(T2+B2)/2:.1f}" text-anchor="middle" font-size="10.8" font-weight="bold" fill="#111" transform="rotate(-90 22 {(T2+B2)/2:.1f})">Abundance RMSE (RMSE_A)</text>')
     bars = [
-        ("Homogeneous\nCore Parcel", lsu["homogeneous_patch_rmse"], "#16a34a"),
-        ("Scene Mean\n(Mixed)", lsu["mean_abundance_rmse"], "#d97706"),
-        ("Intercropped\nBoundary", lsu["intercropped_boundary_rmse"], "#dc2626"),
+        ("Homogeneous Core Parcel", lsu["homogeneous_patch_rmse"], "#16a34a"),
+        ("Scene Mean (Mixed)", lsu["mean_abundance_rmse"], "#d97706"),
+        ("Intercropped Boundary", lsu["intercropped_boundary_rmse"], "#dc2626"),
     ]
     for i, (lbl, val, col) in enumerate(bars):
         cx = L2 + (i + 0.5) * (pw2 / 3.0)
-        bh = max(3.0, (val / 0.32) * ph2)
-        elems.append(f'<rect x="{cx-26:.1f}" y="{B2-bh:.1f}" width="52" height="{bh:.1f}" fill="{col}" fill-opacity="0.88" stroke="#111" stroke-width="0.8"/>')
-        elems.append(f'<text x="{cx:.1f}" y="{B2-bh-5:.1f}" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#111">{val:.3f}</text>')
-        for j, ln in enumerate(lbl.split("\n")):
-            elems.append(f'<text x="{cx:.1f}" y="{B2+14+j*11}" text-anchor="middle" font-size="7.9" fill="#111">{esc(ln)}</text>')
-
-    elems.append(
-        f'<text x="{(L2+R2)/2:.1f}" y="297" text-anchor="middle" font-size="8.0" font-style="italic" fill="#475569">'
+        bh = max(4.0, (val / 0.32) * ph2)
+        elems_b.append(f'<rect x="{cx-42:.1f}" y="{B2-bh:.1f}" width="84" height="{bh:.1f}" fill="{col}" fill-opacity="0.88" stroke="#111" stroke-width="1.0"/>')
+        elems_b.append(f'<text x="{cx:.1f}" y="{B2-bh-6:.1f}" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#111">{val:.3f}</text>')
+        elems_b.append(f'<text x="{cx:.1f}" y="{B2+17}" text-anchor="middle" font-size="10" fill="#111">{esc(lbl)}</text>')
+    elems_b.append(
+        f'<text x="{(L2+R2)/2:.1f}" y="{B2+36}" text-anchor="middle" font-size="9.8" font-style="italic" fill="#475569">'
         f'{lsu["high_residual_pixel_ratio_pct"]:.1f}% of mixed pixels exceed linear reconstruction threshold</text>'
     )
-
-    (OUT_DIR / "fig_7_2_gis_failure_modes.svg").write_text(svg_wrap(W, H, "\n".join(elems)), encoding="utf-8")
+    (OUT_DIR / "fig_7_2b_fcls_rmse.svg").write_text(svg_wrap(W_b, H_b, "\n".join(elems_b)), encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------

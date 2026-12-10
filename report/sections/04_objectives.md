@@ -15,6 +15,8 @@ To build a free, browser-accessible hyperspectral Earth observation platform for
 
 Table 4.1 maps each specific objective directly to the corresponding methodology and results sections of this report and records its current completion status.
 
+<div style="page-break-before: always;"></div>
+
 **Table 4.1:** Traceability of project objectives to methodology sections, results sections, project phase, and BTP-1 status.
 
 | Objective | Methodology Section | Results Section | Phase | Status |

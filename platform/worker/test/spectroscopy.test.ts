@@ -4,7 +4,7 @@ import { computeContinuumRemoval, computeUpperConvexHull } from "../src/spectros
 import { projectOntoSimplex, solveFCLS, computeSubpixelAbundances } from "../src/spectroscopy/unmixing";
 import { computeSAMClassification } from "../src/spectroscopy/sam";
 import { isBandMasked, getValidBandIndices } from "../src/spectroscopy/masking";
-import { buildSystemPrompt, buildUserPrompt } from "../src/ai/copilot";
+import { buildSystemPrompt, serializeTelemetryContext } from "../src/ai/copilot";
 import { latlonToCropPixel } from "../src/storage/r2_cube_reader";
 import worker from "../src/index";
 
@@ -224,12 +224,18 @@ describe("Cloudflare Worker API Routes", () => {
     expect(json.error).toContain("not found");
   });
 
-  it("POST /api/copilot/chat streams diagnostic advisory", async () => {
+  it("POST /api/copilot/chat streams multi-turn diagnostic advisory", async () => {
     const samplePayload = {
-      role: "farmer",
+      messages: [{ role: "user", content: "What is the nitrogen and hydration status here?" }],
       telemetry: {
         sensor: { name: "AVIRIS-NG India", total_bands: 425, ground_sampling_distance_m: 4.8 },
-        coordinates: { agro_ecological_zone: "Deccan Plateau", latitude: 20.75, longitude: 78.60 },
+        coordinates: {
+          agro_ecological_zone: "Deccan Plateau",
+          flightline_id: "vidarbha_wardha_cotton",
+          flightline_name: "Vidarbha Wardha Cotton",
+          latitude: 20.75,
+          longitude: 78.60,
+        },
         narrowband_indices: { ndre: 0.32, pri: -0.04, wbi: 0.91, ndti: 0.08, mtci: 1.5 },
         continuum_diagnostics: {
           chlorophyll_depth_680nm: 0.38,
@@ -426,16 +432,16 @@ describe("Cloudflare Worker API Routes", () => {
     );
     expect(badJson.status).toBe(400);
 
-    const badRole = await worker.fetch(
+    const badMessages = await worker.fetch(
       new Request("http://localhost/api/copilot/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "hacker", telemetry: {} }),
+        body: JSON.stringify({ messages: [], telemetry: null }),
       }),
       {},
       mockCtx
     );
-    expect(badRole.status).toBe(400);
+    expect(badMessages.status).toBe(400);
 
     // 3. ctx.waitUntil is called on fallback SSE stream
     let waitUntilCalls = 0;
@@ -445,10 +451,16 @@ describe("Cloudflare Worker API Routes", () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          role: "farmer",
+          messages: [{ role: "user", content: "Summarize this pixel" }],
           telemetry: {
             sensor: { name: "AVIRIS-NG India", total_bands: 425, ground_sampling_distance_m: 4.8 },
-            coordinates: { agro_ecological_zone: "Deccan", latitude: 20.75, longitude: 78.6 },
+            coordinates: {
+              agro_ecological_zone: "Deccan",
+              flightline_id: "vidarbha_wardha_cotton",
+              flightline_name: "Vidarbha Cotton",
+              latitude: 20.75,
+              longitude: 78.6,
+            },
             narrowband_indices: { ndre: 0.3, pri: -0.02, wbi: 0.9, ndti: 0.1, mtci: 1.5 },
             continuum_diagnostics: {
               chlorophyll_depth_680nm: 0.3,
@@ -613,11 +625,12 @@ describe("Cloudflare Worker API Routes", () => {
 
     // Verify copilot prompt includes shade_fraction, valid_bands_used, and physical anchors
     payload.subpixel_abundances.shade_fraction = 0.25;
-    const sys = buildSystemPrompt("agronomist");
-    const usr = buildUserPrompt({ role: "agronomist", telemetry: payload });
+    const sys = buildSystemPrompt();
+    const ctxText = serializeTelemetryContext(payload);
     expect(sys).toContain("Photometric Shade");
-    expect(usr).toContain("Photometric Shade (Shadow): 25.0%");
-    expect(usr).toContain("Top 3 SAM Candidates:");
+    expect(sys).toContain("Roman Hinglish");
+    expect(ctxText).toContain("Photometric Shade (Shadow): 25.0%");
+    expect(ctxText).toContain("Top 3 SAM Candidates:");
   });
 
   it("GET /api/tiles/:id/:mode/:z/:x/:y.png decodes DEFLATE EPSG:3857 COG via Range requests", async () => {

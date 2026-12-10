@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Role 1 · Data Pipeline Lead — Data Acquirer &amp; Preprocessor</title>
+<style>
+  :root {
+    --accent: #047857;
+    --accent-dark: #064e3b;
+    --accent-soft: #ecfdf5;
+    --accent-border: #a7f3d0;
+    --ink: #0f172a;
+    --ink-muted: #475569;
+    --border: #e2e8f0;
+    --surface: #f8fafc;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 13mm 14mm 14mm 14mm;
+    @top-left {
+      content: "BHARATSPECTRAL BTP-1  |  ROLE 1 · DATA PIPELINE LEAD";
+      font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+      font-size: 7.2pt;
+      font-weight: 700;
+      color: #64748b;
+      letter-spacing: 0.4px;
+    }
+    @top-right {
+      content: "2-MINUTE PRESENTATION & PANEL PREP";
+      font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+      font-size: 7.2pt;
+      font-weight: 600;
+      color: #94a3b8;
+      letter-spacing: 0.4px;
+    }
+    @bottom-left {
+      content: "BharatSpectral · NSUT Geoinformatics";
+      font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+      font-size: 7pt;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+      font-size: 7.5pt;
+      font-weight: 700;
+      color: #047857;
+    }
+  }
+
+  @page :first {
+    margin-top: 11mm;
+    @top-left { content: none; }
+    @top-right { content: none; }
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+    font-size: 8.8pt;
+    line-height: 1.42;
+    color: var(--ink);
+  }
+
+  /* Hero Banner */
+  .hero {
+    background: linear-gradient(135deg, var(--accent-dark) 0%, var(--accent) 100%);
+    color: #ffffff;
+    border-radius: 8pt;
+    padding: 13pt 15pt 12pt 15pt;
+    margin-bottom: 10pt;
+  }
+  .hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6pt;
+  }
+  .role-badge {
+    background: rgba(255, 255, 255, 0.2);
+    border: 0.8pt solid rgba(255, 255, 255, 0.45);
+    border-radius: 99pt;
+    padding: 2pt 8.5pt;
+    font-size: 7.5pt;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+  .project-tag {
+    font-size: 7.5pt;
+    font-weight: 600;
+    opacity: 0.9;
+    letter-spacing: 0.3px;
+  }
+  .hero h1 {
+    font-size: 16.5pt;
+    font-weight: 700;
+    line-height: 1.18;
+    margin-bottom: 3.5pt;
+  }
+  .hero-sub {
+    font-size: 9pt;
+    opacity: 0.94;
+    margin-bottom: 8pt;
+  }
+  .pitch-box {
+    background: rgba(255, 255, 255, 0.14);
+    border-left: 2.5pt solid #ffffff;
+    border-radius: 0 4pt 4pt 0;
+    padding: 6pt 9pt;
+    font-size: 8.6pt;
+    line-height: 1.38;
+    margin-bottom: 7pt;
+  }
+  .scope-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4.5pt;
+  }
+  .scope-pill {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 3pt;
+    padding: 2pt 6.5pt;
+    font-size: 7.4pt;
+    font-weight: 600;
+  }
+
+  /* 4 Headline Numbers */
+  .stat-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7pt;
+    margin-bottom: 11pt;
+  }
+  .stat-tile {
+    background: var(--accent-soft);
+    border: 0.9pt solid var(--accent-border);
+    border-radius: 6pt;
+    padding: 7pt 6pt;
+    text-align: center;
+  }
+  .stat-val {
+    font-size: 12.5pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+    line-height: 1.15;
+  }
+  .stat-lbl {
+    font-size: 7.3pt;
+    color: #334155;
+    margin-top: 2pt;
+    line-height: 1.25;
+  }
+
+  /* Section Headers */
+  .sec-head {
+    display: flex;
+    align-items: center;
+    gap: 6pt;
+    border-bottom: 1.5pt solid var(--accent);
+    padding-bottom: 3.5pt;
+    margin-top: 6pt;
+    margin-bottom: 7pt;
+    break-after: avoid;
+  }
+  .sec-num {
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 8pt;
+    font-weight: 700;
+    padding: 1.5pt 6pt;
+    border-radius: 3pt;
+  }
+  .sec-title {
+    font-size: 11.2pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+  }
+  .sec-lead {
+    font-size: 8.5pt;
+    color: var(--ink-muted);
+    margin-bottom: 8pt;
+  }
+
+  /* Plain-English Concept Cards (2x2) */
+  .primer-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8pt;
+  }
+  .primer-card {
+    background: #ffffff;
+    border: 0.8pt solid var(--border);
+    border-top: 2.2pt solid var(--accent);
+    border-radius: 5.5pt;
+    padding: 8pt 9pt;
+    break-inside: avoid;
+  }
+  .primer-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4pt;
+    margin-bottom: 4.5pt;
+  }
+  .primer-term {
+    font-size: 9.4pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+  }
+  .primer-tag {
+    font-size: 6.9pt;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 0.5pt solid var(--accent-border);
+    border-radius: 99pt;
+    padding: 1pt 5.5pt;
+    white-space: nowrap;
+  }
+  .primer-desc {
+    font-size: 8.4pt;
+    color: #1e293b;
+    margin-bottom: 5pt;
+    line-height: 1.38;
+  }
+  .primer-anchor {
+    font-size: 8pt;
+    color: #334155;
+    background: var(--surface);
+    border-left: 2.2pt solid var(--accent);
+    padding: 3.5pt 6pt;
+    border-radius: 0 3pt 3pt 0;
+    line-height: 1.34;
+  }
+
+  /* Page Break Utility */
+  .page-break {
+    page-break-before: always;
+    break-before: page;
+  }
+
+  /* Diagram Box */
+  .diagram-box {
+    background: #ffffff;
+    border: 0.8pt solid var(--border);
+    border-radius: 6pt;
+    padding: 6pt 7pt 5pt 7pt;
+    margin-bottom: 7pt;
+    break-inside: avoid;
+  }
+  .diagram-cap {
+    font-size: 7.5pt;
+    color: var(--ink-muted);
+    margin-top: 3pt;
+    text-align: center;
+  }
+
+  /* Handoff Cards */
+  .handoff-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7pt;
+    margin-bottom: 9pt;
+  }
+  .handoff-card {
+    background: var(--surface);
+    border: 0.8pt solid var(--border);
+    border-radius: 5pt;
+    padding: 6.5pt 8.5pt;
+    break-inside: avoid;
+  }
+  .handoff-card.out {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+  }
+  .handoff-title {
+    font-size: 8.2pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+    margin-bottom: 4pt;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .handoff-card ul {
+    padding-left: 11pt;
+    font-size: 8pt;
+    line-height: 1.34;
+  }
+  .handoff-card li {
+    margin-bottom: 2.5pt;
+  }
+
+  /* 2-Minute Presentation Talking Points */
+  .present-card {
+    background: var(--accent-soft);
+    border: 1pt solid var(--accent-border);
+    border-radius: 6pt;
+    padding: 8pt 9.5pt;
+    break-inside: avoid;
+  }
+  .present-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6pt;
+  }
+  .present-title {
+    font-size: 9.8pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+  }
+  .present-tag {
+    font-size: 7pt;
+    font-weight: 700;
+    background: var(--accent);
+    color: #ffffff;
+    padding: 1.5pt 6.5pt;
+    border-radius: 99pt;
+  }
+  .beat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6pt;
+  }
+  .beat-card {
+    background: #ffffff;
+    border: 0.7pt solid var(--accent-border);
+    border-radius: 5pt;
+    padding: 6pt 7.5pt;
+    break-inside: avoid;
+  }
+  .beat-head {
+    display: flex;
+    align-items: center;
+    gap: 5pt;
+    margin-bottom: 4pt;
+  }
+  .beat-num {
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 7pt;
+    font-weight: 700;
+    padding: 1pt 4.5pt;
+    border-radius: 3pt;
+    white-space: nowrap;
+  }
+  .beat-title {
+    font-size: 8.3pt;
+    font-weight: 700;
+    color: var(--ink);
+    flex: 1;
+    line-height: 1.2;
+  }
+  .beat-time {
+    font-size: 6.9pt;
+    font-weight: 700;
+    color: var(--accent-dark);
+    background: var(--accent-soft);
+    padding: 0.8pt 4pt;
+    border-radius: 3pt;
+    white-space: nowrap;
+  }
+  .beat-bullets {
+    padding-left: 11pt;
+    font-size: 7.9pt;
+    color: #1e293b;
+    line-height: 1.34;
+  }
+  .beat-bullets li {
+    margin-bottom: 2.2pt;
+  }
+  .handoff-line {
+    margin-top: 6.5pt;
+    padding-top: 5pt;
+    border-top: 0.8pt dashed var(--accent);
+    font-size: 8.1pt;
+    color: var(--accent-dark);
+    line-height: 1.35;
+  }
+
+  /* High-Level Panel Q&A */
+  .qa-card {
+    background: #ffffff;
+    border: 0.8pt solid var(--border);
+    border-left: 2.5pt solid var(--accent);
+    border-radius: 5pt;
+    padding: 7pt 9pt;
+    margin-bottom: 7pt;
+    break-inside: avoid;
+  }
+  .qa-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 5.5pt;
+    margin-bottom: 3.5pt;
+  }
+  .qa-num {
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 7.3pt;
+    font-weight: 700;
+    padding: 1pt 4.5pt;
+    border-radius: 3pt;
+    flex-shrink: 0;
+  }
+  .qa-q {
+    font-size: 8.9pt;
+    font-weight: 700;
+    color: var(--ink);
+    flex: 1;
+    line-height: 1.28;
+  }
+  .qa-cat {
+    font-size: 6.8pt;
+    font-weight: 700;
+    color: var(--ink-muted);
+    background: #f1f5f9;
+    padding: 1pt 5pt;
+    border-radius: 3pt;
+    white-space: nowrap;
+  }
+  .qa-ans {
+    font-size: 8.3pt;
+    line-height: 1.38;
+    color: #1e293b;
+    padding-left: 2pt;
+  }
+  .qa-trap {
+    margin-top: 4pt;
+    background: #fef2f2;
+    border-left: 2.2pt solid #dc2626;
+    color: #991b1b;
+    padding: 2.5pt 6pt;
+    border-radius: 0 3pt 3pt 0;
+    font-size: 7.6pt;
+  }
+
+  /* 30-Second Closing Summary */
+  .closer-box {
+    margin-top: 8pt;
+    background: var(--accent-soft);
+    border: 0.9pt solid var(--accent-border);
+    border-left: 3.5pt solid var(--accent);
+    border-radius: 0 6pt 6pt 0;
+    padding: 8pt 10pt;
+    font-size: 8.5pt;
+    line-height: 1.4;
+    color: var(--accent-dark);
+    break-inside: avoid;
+  }
+</style>
+</head>
+<body>
+
+  <!-- PAGE 1: ROLE OVERVIEW, 4 HEADLINE NUMBERS & PLAIN-ENGLISH CONCEPTS -->
+  <div class="hero">
+    <div class="hero-top">
+      <span class="role-badge">Role 1 · Data Pipeline Lead</span>
+      <span class="project-tag">BharatSpectral · BTP-1 Presentation Pack</span>
+    </div>
+    <h1>Data Acquirer &amp; Preprocessor</h1>
+    <div class="hero-sub">Turning Raw NASA Hyperspectral Flightlines into Fast, Cloud-Ready Indian Crop &amp; Soil Maps</div>
+    <div class="pitch-box"><strong>1-Sentence Summary:</strong> I built the automated pipeline that collects real Indian hyperspectral imagery from NASA archives, cleans and compresses 42+ GB of raw data into lightweight cloud-ready cubes and map tiles, and hosts all 36 pan-India corridors inside a free, zero-egress cloud budget.</div>
+    <div class="scope-row"><span class="scope-pill">36 Pan-India Corridors</span><span class="scope-pill">AVIRIS-NG (425 Bands, 4.8 m)</span><span class="scope-pill">NASA EMIT (285 Bands, 60 m)</span><span class="scope-pill">Atmospheric &amp; Noise Cleaning</span><span class="scope-pill">15.4× Size Compression</span><span class="scope-pill">Free-Tier Cloud Hosting</span></div>
+  </div>
+
+  <div class="stat-strip">
+    
+        <div class="stat-tile">
+          <div class="stat-val">36</div>
+          <div class="stat-lbl">Pan-India Corridors (4 Airborne + 32 Orbital)</div>
+        </div>
+        
+        <div class="stat-tile">
+          <div class="stat-val">15.4×</div>
+          <div class="stat-lbl">Airborne Size Reduction (42.35 GB → 2.74 GB)</div>
+        </div>
+        
+        <div class="stat-tile">
+          <div class="stat-val">~9.2 GB</div>
+          <div class="stat-lbl">Full Archive Size (&lt; 10 GB Free Cloud Tier)</div>
+        </div>
+        
+        <div class="stat-tile">
+          <div class="stat-val">850 B</div>
+          <div class="stat-lbl">Single-Pixel Spectrum Read Size</div>
+        </div>
+        
+  </div>
+
+  <div class="sec-head">
+    <span class="sec-num">01</span>
+    <span class="sec-title">Key Concepts in Plain English</span>
+  </div>
+  <p class="sec-lead">Four simple ideas explain why raw satellite/aircraft imagery needs special preparation before a web map can use it.</p>
+  <div class="primer-grid">
+    
+        <div class="primer-card">
+          <div class="primer-top">
+            <span class="primer-term">Hyperspectral Data Cube</span>
+            <span class="primer-tag">Core Concept</span>
+          </div>
+          <p class="primer-desc">A regular camera captures 3 colors (Red, Green, Blue). A hyperspectral sensor captures hundreds of narrow color slices from visible light into shortwave infrared, giving every ground pixel a continuous chemical fingerprint.</p>
+          <p class="primer-anchor"><strong>In our project:</strong> We combine ultra-sharp airborne AVIRIS-NG data (425 bands, 4.8 m pixels) with wide-area NASA EMIT spaceborne data (285 bands, 60 m pixels) across India.</p>
+        </div>
+        
+        <div class="primer-card">
+          <div class="primer-top">
+            <span class="primer-term">Surface Reflectance &amp; Water-Vapor Cleaning</span>
+            <span class="primer-tag">Data Quality</span>
+          </div>
+          <p class="primer-desc">Raw sunlight measurements are distorted by air moisture. Atmospheric water vapor blocks nearly all light around 1350–1450 nm and 1800–1950 nm, creating wild noise spikes.</p>
+          <p class="primer-anchor"><strong>In our project:</strong> We ingest calibrated ground reflectance data, clamp invalid values, and flag noisy water-vapor bands so downstream crop and soil math stays clean.</p>
+        </div>
+        
+        <div class="primer-card">
+          <div class="primer-top">
+            <span class="primer-term">Dual Cloud Packaging (Spectra + Map Tiles)</span>
+            <span class="primer-tag">Fast Delivery</span>
+          </div>
+          <p class="primer-desc">Users interact with a web map in two ways: panning across thousands of pixels in color, or clicking one farm plot to inspect all 425 bands at once.</p>
+          <p class="primer-anchor"><strong>In our project:</strong> We store pixel-ordered cubes for instant single-click spectra (~850 bytes) alongside pre-tiled color & health map layers so nothing ever lags.</p>
+        </div>
+        
+        <div class="primer-card">
+          <div class="primer-top">
+            <span class="primer-term">Smart Quantization &amp; Cropping</span>
+            <span class="primer-tag">Cost Control</span>
+          </div>
+          <p class="primer-desc">Raw scientific cubes store oversized decimal numbers that make just 4 airborne scenes weigh over 42 GB—far too big for free web hosting.</p>
+          <p class="primer-anchor"><strong>In our project:</strong> Trimming empty edges and scaling reflectance into compact 16-bit integers cuts storage by 15.4× with zero meaningful loss in scientific precision.</p>
+        </div>
+        
+  </div>
+
+  <!-- PAGE 2: PIPELINE CONTEXT & 2-MINUTE PRESENTATION TALKING POINTS -->
+  <div class="page-break"></div>
+  <div class="sec-head" style="margin-top:0;">
+    <span class="sec-num">02</span>
+    <span class="sec-title">Where Your Role Fits in BharatSpectral</span>
+  </div>
+  <div class="diagram-box">
+    <svg viewBox="0 0 692 146" width="100%" xmlns="http://www.w3.org/2000/svg"><rect x="7" y="11" width="150" height="96" rx="10" fill="none" stroke="#a7f3d0" stroke-width="3"/><rect x="10" y="14" width="144" height="90" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="2.2"/><rect x="17" y="22" width="48" height="15" rx="7.5" fill="#047857"/><text x="41" y="32.5" text-anchor="middle" font-size="7.6" font-weight="700" fill="#ffffff" font-family="Liberation Sans, DejaVu Sans, sans-serif">ROLE 1</text><text x="147" y="32.5" text-anchor="end" font-size="7" font-weight="700" fill="#047857" font-family="Liberation Sans, DejaVu Sans, sans-serif">YOUR PART</text><text x="17" y="52" font-size="9.6" font-weight="700" fill="#064e3b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Data Acquisition &amp;</text><text x="17" y="65" font-size="9.6" font-weight="700" fill="#064e3b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Cloud Preparation</text><text x="17" y="82" font-size="7.5" fill="#1e293b" font-family="Liberation Sans, DejaVu Sans, sans-serif">NASA AVIRIS-NG &amp; EMIT</text><text x="17" y="94" font-size="7.4" font-weight="600" fill="#1e293b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Cleaned cubes + map tiles</text><rect x="186" y="14" width="144" height="90" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/><rect x="193" y="22" width="48" height="15" rx="7.5" fill="#64748b"/><text x="217" y="32.5" text-anchor="middle" font-size="7.6" font-weight="700" fill="#ffffff" font-family="Liberation Sans, DejaVu Sans, sans-serif">ROLE 2</text><text x="193" y="52" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">Spectroscopy Engine</text><text x="193" y="65" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">&amp; Audit Validation</text><text x="193" y="82" font-size="7.5" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Physics-based crop/soil</text><text x="193" y="94" font-size="7.4" font-weight="600" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">7 indices, mix &amp; audits</text><rect x="362" y="14" width="144" height="90" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/><rect x="369" y="22" width="48" height="15" rx="7.5" fill="#64748b"/><text x="393" y="32.5" text-anchor="middle" font-size="7.6" font-weight="700" fill="#ffffff" font-family="Liberation Sans, DejaVu Sans, sans-serif">ROLE 3</text><text x="369" y="52" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">Core WebGIS &amp;</text><text x="369" y="65" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">Serverless Delivery</text><text x="369" y="82" font-size="7.5" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Zero-server cloud edge</text><text x="369" y="94" font-size="7.4" font-weight="600" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Interactive map &amp; curves</text><rect x="538" y="14" width="144" height="90" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/><rect x="545" y="22" width="48" height="15" rx="7.5" fill="#64748b"/><text x="569" y="32.5" text-anchor="middle" font-size="7.6" font-weight="700" fill="#ffffff" font-family="Liberation Sans, DejaVu Sans, sans-serif">ROLE 4</text><text x="545" y="52" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">AI Copilot &amp;</text><text x="545" y="65" font-size="9.6" font-weight="700" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">Field Reporting</text><text x="545" y="82" font-size="7.5" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">English &amp; Hinglish voice</text><text x="545" y="94" font-size="7.4" font-weight="600" fill="#64748b" font-family="Liberation Sans, DejaVu Sans, sans-serif">Guided map + PDF report</text><line x1="156" y1="59.0" x2="181" y2="59.0" stroke="#475569" stroke-width="1.5"/><polygon points="180,55.5 185,59.0 180,62.5" fill="#475569"/><text x="170.0" y="52.0" text-anchor="middle" font-size="6.3" font-weight="700" fill="#475569" font-family="Liberation Sans, DejaVu Sans, sans-serif">Cubes</text><line x1="332" y1="59.0" x2="357" y2="59.0" stroke="#475569" stroke-width="1.5"/><polygon points="356,55.5 361,59.0 356,62.5" fill="#475569"/><text x="346.0" y="52.0" text-anchor="middle" font-size="6.3" font-weight="700" fill="#475569" font-family="Liberation Sans, DejaVu Sans, sans-serif">Physics</text><line x1="508" y1="59.0" x2="533" y2="59.0" stroke="#475569" stroke-width="1.5"/><polygon points="532,55.5 537,59.0 532,62.5" fill="#475569"/><text x="522.0" y="52.0" text-anchor="middle" font-size="6.3" font-weight="700" fill="#475569" font-family="Liberation Sans, DejaVu Sans, sans-serif">WebGIS</text><rect x="10" y="116" width="672" height="22" rx="5" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.9"/><text x="346" y="130" text-anchor="middle" font-size="8" font-weight="600" fill="#334155" font-family="Liberation Sans, DejaVu Sans, sans-serif">Shared Platform: 36 Pan-India Corridors (4 Airborne AVIRIS-NG + 32 Spaceborne EMIT)  |  $0 Serverless Hosting</text></svg>
+    <div class="diagram-cap">Role 1 is the entry point of BharatSpectral: turning raw NASA archives into clean, fast cloud data for Roles 2 and 3.</div>
+  </div>
+
+  <div class="handoff-grid">
+    <div class="handoff-card">
+      <div class="handoff-title">What Comes In (Raw Archives)</div>
+      <ul><li><strong>4 Airborne AVIRIS-NG Scenes:</strong> Ultra-detailed Indian farm corridors (Anand, Ludhiana, Wardha, Godavari) weighing 42.35 GB raw.</li><li><strong>32 Spaceborne NASA EMIT Scenes:</strong> Cloud-filtered orbital snapshots spanning India's diverse agro-climatic zones (including NCR, Thar, Ladakh, Sundarbans, Kerala).</li><li><strong>Indian Boundary Maps:</strong> National and state outlines used to organize corridors across 24+ States and Union Territories.</li></ul>
+    </div>
+    <div class="handoff-card out">
+      <div class="handoff-title">What You Deliver (To Roles 2 &amp; 3)</div>
+      <ul><li><strong>Clean Pixel Cubes:</strong> Compact, georeferenced reflectance cubes ready for instant single-pixel reads.</li><li><strong>4 Ready-to-Stream Map Layers:</strong> True Color, Color Infrared, Red-Edge Crop Health, and Crop Residue views per corridor.</li><li><strong>Corridor Catalog & Pure Signatures:</strong> A live pan-India map directory plus baseline material signatures extracted from each scene.</li></ul>
+    </div>
+  </div>
+
+  <div class="sec-head" style="margin-top:2pt;">
+    <span class="sec-num">03</span>
+    <span class="sec-title">Your 2-Minute Presentation (Static Slides)</span>
+  </div>
+  <div class="present-card">
+    <div class="present-head">
+      <span class="present-title">Slide-by-Slide Bulleted Talking Points</span>
+      <span class="present-tag">2 MIN TOTAL · ~30 SEC PER SLIDE</span>
+    </div>
+    <div class="beat-grid">
+      
+        <div class="beat-card">
+          <div class="beat-head">
+            <span class="beat-num">Slide 1</span>
+            <span class="beat-title">The Data Challenge Across India</span>
+            <span class="beat-time">0:00 – 0:30</span>
+          </div>
+          <ul class="beat-bullets">
+            <li>Indian farms are small and diverse—regular 3-band satellite photos miss subtle crop stress and soil chemistry.</li><li>We combine <strong>4 high-res airborne AVIRIS-NG corridors</strong> (4.8 m, 425 bands) with <strong>32 spaceborne EMIT corridors</strong> (60 m, 285 bands).</li><li>Covers 36 corridors across major Indian agro-climatic regions.</li>
+          </ul>
+        </div>
+        
+        <div class="beat-card">
+          <div class="beat-head">
+            <span class="beat-num">Slide 2</span>
+            <span class="beat-title">Why Raw Data Cannot Go Straight to the Web</span>
+            <span class="beat-time">0:30 – 1:00</span>
+          </div>
+          <ul class="beat-bullets">
+            <li>Just 4 raw airborne scenes total <strong>42.35 GB</strong>—impossible to load in a browser or free server.</li><li>Atmospheric water vapor creates severe noise spikes in infrared bands.</li><li>Our automated pipeline verifies downloads, masks noisy bands, and aligns coordinates cleanly.</li>
+          </ul>
+        </div>
+        
+        <div class="beat-card">
+          <div class="beat-head">
+            <span class="beat-num">Slide 3</span>
+            <span class="beat-title">Dual-Format Packaging for Speed &amp; Cost</span>
+            <span class="beat-time">1:00 – 1:30</span>
+          </div>
+          <ul class="beat-bullets">
+            <li><strong>15.4× compression</strong> shrinks the 4 airborne scenes from 42.35 GB down to <strong>2.74 GB</strong> without hurting accuracy.</li><li>We split outputs into two complementary formats: fast pixel slices for spectrum clicks, and tiled map layers for smooth zooming.</li><li>Builds 4 visual modes per corridor: True Color, Color Infrared, Crop Health, and Straw/Residue.</li>
+          </ul>
+        </div>
+        
+        <div class="beat-card">
+          <div class="beat-head">
+            <span class="beat-num">Slide 4</span>
+            <span class="beat-title">Free-Tier Cloud Budget &amp; Handoff</span>
+            <span class="beat-time">1:30 – 2:00</span>
+          </div>
+          <ul class="beat-bullets">
+            <li>All 36 pan-India corridors fit inside <strong>~9.2 GB</strong>—staying under our <strong>10 GB free, zero-egress cloud tier</strong>.</li><li>Automated checks verify alignment, clean bands, and cloud upload integrity end to end.</li><li>Ready for Role 2 to extract physical crop and soil diagnostics from every pixel.</li>
+          </ul>
+        </div>
+        
+    </div>
+    <div class="handoff-line"><strong>Handoff to Next Speaker:</strong> "Once these clean, compressed cubes and map layers sit in cloud storage, Role 2 turns each raw pixel into physical crop health, soil, and residue measurements."</div>
+  </div>
+
+  <!-- PAGE 3: HIGH-LEVEL PANEL Q&A & 30-SECOND CLOSER -->
+  <div class="page-break"></div>
+  <div class="sec-head" style="margin-top:0;">
+    <span class="sec-num">04</span>
+    <span class="sec-title">Panel Q&amp;A — Common "Why &amp; What" Questions</span>
+  </div>
+  <p class="sec-lead">High-level questions the panel is most likely to ask after your 2-minute segment, answered clearly without unnecessary code jargon.</p>
+  
+        <div class="qa-card">
+          <div class="qa-head">
+            <span class="qa-num">Q1</span>
+            <span class="qa-q">Why use both AVIRIS-NG and NASA EMIT instead of just one dataset?</span>
+            <span class="qa-cat">Sensor Choice</span>
+          </div>
+          <div class="qa-ans">AVIRIS-NG gives ultra-sharp <strong>4.8 m detail</strong> ideal for tiny Indian smallholder plots, but only covers limited airborne strips. NASA EMIT adds repeatable <strong>pan-India coverage</strong> across 32 diverse zones at 60 m, proving our platform works seamlessly across different sensors and resolutions.</div>
+          
+        </div>
+        
+        <div class="qa-card">
+          <div class="qa-head">
+            <span class="qa-num">Q2</span>
+            <span class="qa-q">Why store both pixel cubes and map tiles? Isn&#x27;t that duplicate storage?</span>
+            <span class="qa-cat">Storage Design</span>
+          </div>
+          <div class="qa-ans">They solve opposite jobs. Map panning needs small color tiles across wide areas, while clicking a farm plot needs all 425 bands at a single point. Keeping both lets a user pan smoothly and still read a full 425-band curve in a single ~850-byte fetch.</div>
+          
+        </div>
+        
+        <div class="qa-card">
+          <div class="qa-head">
+            <span class="qa-num">Q3</span>
+            <span class="qa-q">Does compressing 42.35 GB down by 15.4× hurt scientific accuracy?</span>
+            <span class="qa-cat">Accuracy</span>
+          </div>
+          <div class="qa-ans">No. Cropping empty margins removes wasted space, and storing reflectance at <strong>0.0001 precision</strong> (0.01%) is ten times finer than the sensor's own measurement noise—so plant and soil absorption features stay intact.</div>
+          
+        </div>
+        
+        <div class="qa-card">
+          <div class="qa-head">
+            <span class="qa-num">Q4</span>
+            <span class="qa-q">How can you host 36 hyperspectral corridors without paying cloud server bills?</span>
+            <span class="qa-cat">Cost &amp; Cloud</span>
+          </div>
+          <div class="qa-ans">By keeping the full 36-corridor archive around <strong>9.2 GB</strong> inside Cloudflare R2's 10 GB free tier, which charges <strong>$0 for data egress</strong> even when many users browse maps and click pixels.</div>
+          
+        </div>
+        
+        <div class="qa-card">
+          <div class="qa-head">
+            <span class="qa-num">Q5</span>
+            <span class="qa-q">Is Indian Pines part of your 36 corridors, and do you have ground soil-lab measurements for all 36 sites?</span>
+            <span class="qa-cat">Scope &amp; Honesty</span>
+          </div>
+          <div class="qa-ans">No to both. <strong>Indian Pines (1992) is in Indiana, USA</strong>—Role 2 uses it strictly as an external benchmark to test cross-region model failure. Our 36 Indian corridors are single-date clear-sky snapshots without synchronous field lab assays.</div>
+          <div class="qa-trap"><strong>KEEP IN MIND:</strong> Never call Indian Pines an Indian site, and never claim field-validated crop yields in BTP-1.</div>
+        </div>
+        
+
+  <div class="closer-box">
+    <strong>30-Second Closing Takeaway:</strong> Role 1 turns 42+ GB of raw airborne data and 32 orbital NASA EMIT scenes into a clean, dual-format, 36-corridor pan-India archive (~9.2 GB) that runs completely inside a free, zero-egress cloud budget.
+  </div>
+
+</body>
+</html>

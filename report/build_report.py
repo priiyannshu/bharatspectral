@@ -28,7 +28,7 @@ OUT_PDF = HERE / "BTP1_Report.pdf"
 OUT_HTML = HERE / "BTP1_Report.html"
 
 METADATA = {
-    "title": "A Web GIS Platform and Foundation Model Framework for Indian Hyperspectral Earth Observation",
+    "title": "A Serverless Web GIS Platform and Foundation Model Framework for Indian Hyperspectral Earth Observation",
     "report_type": "B.Tech Project-I (BTP-1) Report",
     "degree": "Bachelor of Technology in Geoinformatics",
     "department": "Department of Geoinformatics",

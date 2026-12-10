@@ -15,7 +15,7 @@ bharatspectral/
 │   └── bharat_bench/                          # emit_downloader.py (41 pan-India EMIT zones)
 ├── platform/
 │   ├── worker/                                # Cloudflare Worker (TS spectroscopy port, R2 Range & COG XYZ decoder)
-│   ├── frontend/                              # React + Tailwind + MapLibre GL WebGIS + Gemini 4 Live assistant
+│   ├── frontend/                              # React + Tailwind + MapLibre GL serverless WebGIS + Gemini 4 Live assistant
 │   └── data_seed/                             # Offline unit-test fixtures & flightline manifests
 ├── tests/                                     # test_spectroscopy_engine.py, test_ingestion_pipeline.py
 ├── outputs/                                   # tables/ (physical stress audit JSONs), figures/
@@ -36,7 +36,7 @@ Table B.1 documents the live REST and SSE endpoints exposed by the deployed Clou
 | `/api/overlay/:id/:mode.png` | `GET`, `HEAD` | `mode` ∈ `{rgb, cir, ndre, ndti}` | Transparent RGBA PNG streamed from R2 with `ETag` / `304` (`max-age=3600`) |
 | `/api/tiles/:id/:mode/:z/:x/:y.png` | `GET`, `HEAD` | `mode`, integer `z` (0–20), `x`, `y` | Dynamic DEFLATE COG XYZ tile decoded in Worker with `ETag` / `304` (`max-age=86400`) |
 
-In addition to the Worker endpoints above, the frontend WebGIS workstation integrates **Gemini 4 Live**, grounded directly in the `/api/spectrum` numerical payload (indices, continuum depths, `shade_fraction`, and top-3 SAM matches).
+In addition to the Worker endpoints above, the frontend serverless WebGIS workstation integrates **Gemini 4 Live**, grounded directly in the `/api/spectrum` numerical payload (indices, continuum depths, `shade_fraction`, and top-3 SAM matches).
 
 ## Appendix C: Complete 43-Corridor Live Pan-India Inventory
 

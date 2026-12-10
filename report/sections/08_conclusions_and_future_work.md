@@ -10,4 +10,4 @@ Current BTP-1 outputs rely on single-date acquisitions without synchronous field
 
 ## 8.3 Remaining Tasks and Future Work
 
-In BTP-2 during the eighth semester, all machine learning modeling and benchmarking will be executed: expanding the platform to host hyperspectral data across India's entire landmass, training **BharatSpectral-MAE** on that full-India corpus using GPU compute infrastructure (to be selected in BTP-2), benchmarking against classical and deep baselines, and coupling BharatSpectral-MAE with the BTP-1 physical spectroscopy engine so both process hyperspectral data cubes jointly inside the WebGIS platform.
+In BTP-2 during the eighth semester, all machine learning modeling and benchmarking will be executed: expanding the platform to host hyperspectral data across India's entire landmass, training **BharatSpectral-MAE** on that full-India corpus using GPU compute infrastructure (to be selected in BTP-2), benchmarking against classical and deep baselines, and coupling BharatSpectral-MAE with the BTP-1 physical spectroscopy engine so both process hyperspectral data cubes jointly inside the serverless WebGIS platform.

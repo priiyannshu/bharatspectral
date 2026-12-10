@@ -11,7 +11,7 @@ To build a free, browser-accessible hyperspectral Earth observation platform for
 3. **O3 (BTP-1):** To develop and deploy a complete serverless WebGIS platform on Cloudflare R2, Workers, and Pages that serves the processed cubes alongside real-time pixel spectroscopy, multi-mode raster tiles, and a physically grounded Gemini 4 Live spectral assistant.
 4. **O4 (BTP-1):** To verify and quantify the physical failure modes of deterministic spectroscopy (SAM albedo blindness and FCLS non-linear mixing error) on Indian spectra, establishing clear analytical handoff boundaries for machine learning integration in BTP-2.
 5. **O5 (BTP-2, Eighth Semester):** To expand the platform to cover hyperspectral data across India's entire landmass, train **BharatSpectral-MAE** on that pan-India hyperspectral corpus using GPU compute infrastructure (to be selected in BTP-2), and benchmark its performance against classical and deep learning baselines.
-6. **O6 (BTP-2, Eighth Semester):** To couple the trained BharatSpectral-MAE foundation model with the BTP-1 physical spectroscopy engine inside the live WebGIS platform so both process hyperspectral data cubes jointly for pan-India Earth observation.
+6. **O6 (BTP-2, Eighth Semester):** To couple the trained BharatSpectral-MAE foundation model with the BTP-1 physical spectroscopy engine inside the live serverless WebGIS platform so both process hyperspectral data cubes jointly for pan-India Earth observation.
 
 Table 4.1 maps each specific objective directly to the corresponding methodology and results sections of this report and records its current completion status.
 
@@ -24,4 +24,4 @@ Table 4.1 maps each specific objective directly to the corresponding methodology
 | O3: Serverless WebGIS platform & Gemini 4 Live assistant | 6.4 | 7.4 | BTP-1 | Completed |
 | O4: Physical spectroscopy failure-mode verification | 6.3, 6.6 | 7.3 | BTP-1 | Completed |
 | O5: Pan-India landmass data & BharatSpectral-MAE training | 6.5 | 7.5 (roadmap) | BTP-2 | Planned |
-| O6: Joint BharatSpectral-MAE + physical engine WebGIS integration | 6.5 | 7.5 (roadmap) | BTP-2 | Planned |
+| O6: Joint BharatSpectral-MAE + physical engine serverless WebGIS integration | 6.5 | 7.5 (roadmap) | BTP-2 | Planned |

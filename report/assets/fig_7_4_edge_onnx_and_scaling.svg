@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 315" width="740" height="315" style="font-family:'Liberation Sans', Arial, sans-serif;background:#ffffff;"><text x="370.0" y="20" text-anchor="middle" font-size="12.2" font-weight="bold" fill="#111">Measured Edge Prototype Benchmarks (Pi 5 + ONNX) and Projected Storage Cost Scaling</text>
+<text x="201.0" y="40" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">(a) Measured Pi 5 Training Throughput &amp; ONNX Budget</text>
+<rect x="54" y="50" width="294" height="200" fill="#fcfcfc" stroke="#333" stroke-width="1"/>
+<text x="62" y="82" font-size="7.7" font-weight="bold" fill="#111">MAE-nano CPU</text>
+<text x="62" y="92" font-size="7.7" font-weight="bold" fill="#111">(165k params)</text>
+<rect x="146" y="74" width="157.3" height="20" rx="2" fill="#0284c7"/>
+<text x="150" y="105" font-size="7.5" fill="#334155">111.2 samp/s (72.0 ms/step)</text>
+<text x="62" y="132" font-size="7.7" font-weight="bold" fill="#111">MAE-small CPU</text>
+<text x="62" y="142" font-size="7.7" font-weight="bold" fill="#111">(1.86M params)</text>
+<rect x="146" y="124" width="27.4" height="20" rx="2" fill="#1d4ed8"/>
+<text x="150" y="155" font-size="7.5" fill="#334155">19.4 samp/s (206.3 ms/step)</text>
+<rect x="64" y="176" width="274" height="64" rx="4" fill="#ecfdf5" stroke="#059669" stroke-width="1"/>
+<text x="201.0" y="192" text-anchor="middle" font-size="8.6" font-weight="bold" fill="#065f46">Measured EdgeStudentUnmixer (ONNX Runtime)</text>
+<text x="201.0" y="207" text-anchor="middle" font-size="8.1" fill="#111">Model Size: 0.129 MB  (0.86% of 15 MB target budget)</text>
+<text x="201.0" y="221" text-anchor="middle" font-size="8.1" fill="#111">Single-Pixel Latency: 0.0835 ms  |  1024-px Tile: 2.37 ms</text>
+<text x="201.0" y="234" text-anchor="middle" font-size="7.8" fill="#047857">Throughput: 431,479 pixels/sec (measured on aarch64 CPU)</text>
+<text x="570.0" y="40" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#1e293b">(b) Projected Monthly Storage Cost (R2 vs. AWS S3)</text>
+<rect x="420" y="50" width="300" height="200" fill="#fcfcfc" stroke="#333" stroke-width="1"/>
+<line x1="420" y1="250.0" x2="720" y2="250.0" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="415" y="253.0" text-anchor="end" font-size="8.0" fill="#333">$0</text>
+<line x1="420" y1="227.7" x2="720" y2="227.7" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="415" y="230.7" text-anchor="end" font-size="8.0" fill="#333">$1</text>
+<line x1="420" y1="192.3" x2="720" y2="192.3" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="415" y="195.3" text-anchor="end" font-size="8.0" fill="#333">$5</text>
+<line x1="420" y1="152.0" x2="720" y2="152.0" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="415" y="155.0" text-anchor="end" font-size="8.0" fill="#333">$20</text>
+<line x1="420" y1="101.5" x2="720" y2="101.5" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="415" y="104.5" text-anchor="end" font-size="8.0" fill="#333">$100</text>
+<line x1="420" y1="57.1" x2="720" y2="57.1" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="415" y="60.1" text-anchor="end" font-size="8.0" fill="#333">$400</text>
+<text x="378" y="150.0" text-anchor="middle" font-size="9" font-weight="bold" fill="#111" transform="rotate(-90 378 150.0)">Monthly Cost (USD, log scale)</text>
+<rect x="444.0" y="247.0" width="24" height="3.0" fill="#059669" stroke="#064e3b" stroke-width="0.7"/>
+<rect x="472.0" y="230.9" width="24" height="19.1" fill="#64748b" stroke="#334155" stroke-width="0.7"/>
+<text x="456.0" y="243.0" text-anchor="middle" font-size="7.6" font-weight="bold" fill="#065f46">$0.00</text>
+<text x="484.0" y="226.9" text-anchor="middle" font-size="7.6" font-weight="bold" fill="#334155">$0.81</text>
+<text x="470.0" y="264" text-anchor="middle" font-size="8.0" fill="#111">Pilot</text>
+<text x="470.0" y="275" text-anchor="middle" font-size="8.0" fill="#111">(4 GB)</text>
+<rect x="544.0" y="222.5" width="24" height="27.5" fill="#059669" stroke="#064e3b" stroke-width="0.7"/>
+<rect x="572.0" y="151.6" width="24" height="98.4" fill="#64748b" stroke="#334155" stroke-width="0.7"/>
+<text x="556.0" y="218.5" text-anchor="middle" font-size="7.6" font-weight="bold" fill="#065f46">$1.35</text>
+<text x="584.0" y="147.6" text-anchor="middle" font-size="7.6" font-weight="bold" fill="#334155">$20.30</text>
+<text x="570.0" y="264" text-anchor="middle" font-size="8.0" fill="#111">Regional</text>
+<text x="570.0" y="275" text-anchor="middle" font-size="8.0" fill="#111">(100 GB)</text>
+<rect x="644.0" y="138.9" width="24" height="111.1" fill="#059669" stroke="#064e3b" stroke-width="0.7"/>
+<rect x="672.0" y="55.9" width="24" height="194.1" fill="#64748b" stroke="#334155" stroke-width="0.7"/>
+<text x="656.0" y="134.9" text-anchor="middle" font-size="7.6" font-weight="bold" fill="#065f46">$30.57</text>
+<text x="684.0" y="51.9" text-anchor="middle" font-size="7.6" font-weight="bold" fill="#334155">$415.74</text>
+<text x="670.0" y="264" text-anchor="middle" font-size="8.0" fill="#111">Pan-India</text>
+<text x="670.0" y="275" text-anchor="middle" font-size="8.0" fill="#111">(2 TB)</text>
+<rect x="430" y="56" width="152" height="36" rx="2" fill="#fff" stroke="#9ca3af" stroke-width="0.7"/>
+<rect x="436" y="63" width="11" height="8" fill="#059669"/><text x="451" y="70" font-size="7.6" fill="#111">Cloudflare R2 (Zero Egress)</text>
+<rect x="436" y="77" width="11" height="8" fill="#64748b"/><text x="451" y="84" font-size="7.6" fill="#111">AWS S3 + Standard Egress</text>
+<text x="370" y="299" text-anchor="middle" font-size="7.8" font-style="italic" fill="#475569">Panel (a): measured hardware benchmarks (Pi 5 aarch64); Panel (b): modeled infrastructure cost projections (path_b_reimbursement_projection.json).</text></svg>

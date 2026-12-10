@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 315" width="740" height="315" style="font-family:'Liberation Sans', Arial, sans-serif;background:#ffffff;"><text x="370.0" y="20" text-anchor="middle" font-size="12.2" font-weight="bold" fill="#111">Controlled Physical Spectroscopy Stress Audit: SAM Magnitude Blindness &amp; FCLS Breakdown</text>
+<text x="200.0" y="40" text-anchor="middle" font-size="9.6" font-weight="bold" fill="#1e293b">(a) SAM Angle vs. Albedo Magnitude Shift</text>
+<rect x="55" y="50" width="290" height="205" fill="#fcfcfc" stroke="#333" stroke-width="1"/>
+<line x1="55" y1="255.0" x2="345" y2="255.0" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="50" y="258.0" text-anchor="end" font-size="8.2" fill="#333">0°</text>
+<line x1="55" y1="209.4" x2="345" y2="209.4" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="50" y="212.4" text-anchor="end" font-size="8.2" fill="#333">10°</text>
+<line x1="55" y1="163.9" x2="345" y2="163.9" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="50" y="166.9" text-anchor="end" font-size="8.2" fill="#333">20°</text>
+<line x1="55" y1="118.3" x2="345" y2="118.3" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="50" y="121.3" text-anchor="end" font-size="8.2" fill="#333">30°</text>
+<line x1="55" y1="72.8" x2="345" y2="72.8" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="50" y="75.8" text-anchor="end" font-size="8.2" fill="#333">40°</text>
+<text x="16" y="152.5" text-anchor="middle" font-size="9" font-weight="bold" fill="#111" transform="rotate(-90 16 152.5)">SAM Angle θ (degrees)</text>
+<rect x="73.3" y="253.0" width="26" height="2.0" fill="#ea580c" stroke="#9a3412" stroke-width="0.8"/>
+<text x="86.3" y="248.0" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#9a3412">0.0°</text>
+<rect x="105.3" y="142.2" width="26" height="112.8" fill="#4f46e5" stroke="#312e81" stroke-width="0.8"/>
+<text x="118.3" y="137.2" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#312e81">d=2.75</text>
+<text x="103.3" y="269" text-anchor="middle" font-size="7.9" fill="#111">Dry vs. Wet</text>
+<text x="103.3" y="280" text-anchor="middle" font-size="7.9" fill="#111">Soil (×0.35)</text>
+<rect x="170.0" y="253.0" width="26" height="2.0" fill="#ea580c" stroke="#9a3412" stroke-width="0.8"/>
+<text x="183.0" y="248.0" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#9a3412">0.0°</text>
+<rect x="202.0" y="78.7" width="26" height="176.3" fill="#4f46e5" stroke="#312e81" stroke-width="0.8"/>
+<text x="215.0" y="73.7" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#312e81">d=4.30</text>
+<text x="200.0" y="269" text-anchor="middle" font-size="7.9" fill="#111">Sunlit vs. Shade</text>
+<text x="200.0" y="280" text-anchor="middle" font-size="7.9" fill="#111">Canopy (×0.30)</text>
+<rect x="266.7" y="176.6" width="26" height="78.4" fill="#ea580c" stroke="#9a3412" stroke-width="0.8"/>
+<text x="279.7" y="171.6" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#9a3412">17.2°</text>
+<rect x="298.7" y="154.1" width="26" height="100.9" fill="#4f46e5" stroke="#312e81" stroke-width="0.8"/>
+<text x="311.7" y="149.1" text-anchor="middle" font-size="7.8" font-weight="bold" fill="#312e81">d=2.46</text>
+<text x="296.7" y="269" text-anchor="middle" font-size="7.9" fill="#111">Wheat vs.</text>
+<text x="296.7" y="280" text-anchor="middle" font-size="7.9" fill="#111">Dry Soil</text>
+<rect x="64" y="56" width="172" height="36" rx="2" fill="#fff" stroke="#9ca3af" stroke-width="0.7"/>
+<rect x="70" y="63" width="11" height="8" fill="#ea580c"/><text x="85" y="70" font-size="7.6" fill="#111">SAM Angle θ (0° = false match)</text>
+<rect x="70" y="77" width="11" height="8" fill="#4f46e5"/><text x="85" y="84" font-size="7.6" fill="#111">Euclidean Albedo Distance d</text>
+<text x="200.0" y="297" text-anchor="middle" font-size="8.0" font-style="italic" fill="#475569">Audit result: 36.4% SAM magnitude error rate; nominal OA = 68.5%</text>
+<text x="572.5" y="40" text-anchor="middle" font-size="9.6" font-weight="bold" fill="#1e293b">(b) FCLS Abundance RMSE by Parcel Regime</text>
+<rect x="425" y="50" width="295" height="205" fill="#fcfcfc" stroke="#333" stroke-width="1"/>
+<rect x="425" y="94.8" width="295" height="64.1" fill="#fef08a" fill-opacity="0.55"/>
+<text x="431" y="105.8" font-size="7.4" font-weight="bold" fill="#854d0e">Non-Linear Scattering Breakdown (0.15–0.25)</text>
+<line x1="425" y1="255.0" x2="720" y2="255.0" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="420" y="258.0" text-anchor="end" font-size="8.2" fill="#333">0.00</text>
+<line x1="425" y1="223.0" x2="720" y2="223.0" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="420" y="226.0" text-anchor="end" font-size="8.2" fill="#333">0.05</text>
+<line x1="425" y1="190.9" x2="720" y2="190.9" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="420" y="193.9" text-anchor="end" font-size="8.2" fill="#333">0.10</text>
+<line x1="425" y1="158.9" x2="720" y2="158.9" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="420" y="161.9" text-anchor="end" font-size="8.2" fill="#333">0.15</text>
+<line x1="425" y1="126.9" x2="720" y2="126.9" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="420" y="129.9" text-anchor="end" font-size="8.2" fill="#333">0.20</text>
+<line x1="425" y1="94.8" x2="720" y2="94.8" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="420" y="97.8" text-anchor="end" font-size="8.2" fill="#333">0.25</text>
+<line x1="425" y1="62.8" x2="720" y2="62.8" stroke="#e5e7eb" stroke-width="0.7"/>
+<text x="420" y="65.8" text-anchor="end" font-size="8.2" fill="#333">0.30</text>
+<text x="382" y="152.5" text-anchor="middle" font-size="9" font-weight="bold" fill="#111" transform="rotate(-90 382 152.5)">Abundance RMSE (RMSE_A)</text>
+<rect x="448.2" y="252.0" width="52" height="3.0" fill="#16a34a" fill-opacity="0.88" stroke="#111" stroke-width="0.8"/>
+<text x="474.2" y="247.0" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#111">0.004</text>
+<text x="474.2" y="269" text-anchor="middle" font-size="7.9" fill="#111">Homogeneous</text>
+<text x="474.2" y="280" text-anchor="middle" font-size="7.9" fill="#111">Core Parcel</text>
+<rect x="546.5" y="162.7" width="52" height="92.3" fill="#d97706" fill-opacity="0.88" stroke="#111" stroke-width="0.8"/>
+<text x="572.5" y="157.7" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#111">0.144</text>
+<text x="572.5" y="269" text-anchor="middle" font-size="7.9" fill="#111">Scene Mean</text>
+<text x="572.5" y="280" text-anchor="middle" font-size="7.9" fill="#111">(Mixed)</text>
+<rect x="644.8" y="77.2" width="52" height="177.8" fill="#dc2626" fill-opacity="0.88" stroke="#111" stroke-width="0.8"/>
+<text x="670.8" y="72.2" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#111">0.278</text>
+<text x="670.8" y="269" text-anchor="middle" font-size="7.9" fill="#111">Intercropped</text>
+<text x="670.8" y="280" text-anchor="middle" font-size="7.9" fill="#111">Boundary</text>
+<text x="572.5" y="297" text-anchor="middle" font-size="8.0" font-style="italic" fill="#475569">54.2% of mixed pixels exceed linear reconstruction threshold</text></svg>

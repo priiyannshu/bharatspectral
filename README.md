@@ -1,5 +1,8 @@
 # BharatSpectral: Democratized Spectral-Semantic Intelligence (DSSI)
 
+> **Pending rescue branch (`s1-rescue-2026-12-19`):** Uncommitted `s1` edits (`report/build_report.py`, `report/BTP1_Report.pdf`, and an `81 KB` `report/BTP1_Certificate.pdf`) were saved to branch `s1-rescue-2026-12-19` during the Dec 19, 2026 `s1` NVMe cleanse. Review and merge/drop before starting new work here. Raw/processed data and `outputs/` (incl. `r2_staging_aviris_archive/`) are archived on Google Drive at `gdrive:archives/s1-2026-12-19/bharatspectral/`.
+
+
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Mission](https://img.shields.io/badge/National%20Mission-IndiaAI%20%7C%20ISRO-orange)](https://indiaai.gov.in/)
